@@ -907,4 +907,94 @@ describe("W3+W4 Adversarial-First & Native MiMo-Code Backend Suite", () => {
 			else process.env.OMP_MIMOCODE_ROOT = prevRoot;
 		}
 	});
+
+	test("T12: post-compaction wakeup persists across Symbol/start boundaries and never leaks across sessions", async () => {
+		const stateRoot = makeTempStateRoot("omp-mimo-wakeup-persist-");
+		const prevRoot = process.env.OMP_MIMOCODE_ROOT;
+		process.env.OMP_MIMOCODE_ROOT = stateRoot;
+		setMemoryRoot(stateRoot);
+		resetDatabaseCache();
+		resetContinuityDbCache();
+		try {
+			const { clearPendingPostCompactionWakeup, hasPendingPostCompactionWakeup, markPendingPostCompactionWakeup } =
+				await import("../epochseal-kernel");
+			const { mimocodeBackend } = await import("../backend");
+
+			openMemoryDb();
+			const sidA = "sess-wakeup-alpha";
+			const sidB = "sess-wakeup-beta";
+			registerNativeSessionRunner(async opts => ({
+				agentName: opts.agentName,
+				modelId: "test/wakeup",
+				sessionId: "child-wakeup",
+				async prompt() {
+					const ck = checkpointPath(sidA);
+					fs.mkdirSync(path.dirname(ck), { recursive: true });
+					fs.writeFileSync(ck, buildValidCheckpointMarkdown("Post-compaction wakeup persistence test"));
+					return { stopReason: "end_turn", cachedReadTokens: 0, textOutput: "OK", toolCalls: ["write"] };
+				},
+				async close() {},
+			}));
+
+			const fakeSessionA = {
+				sessionId: sidA,
+				sessionManager: {
+					getCwd: () => "/tmp/wakeup-cwd",
+					getSessionId: () => sidA,
+					getSessionFile: () => undefined,
+				},
+			} as any;
+			const fakeSessionB = {
+				sessionId: sidB,
+				sessionManager: {
+					getCwd: () => "/tmp/wakeup-cwd",
+					getSessionId: () => sidB,
+					getSessionFile: () => undefined,
+				},
+			} as any;
+
+			// Even without backend.start() attaching in-memory resources, preCompactionContext MUST arm SQLite wakeup
+			const frame = await mimocodeBackend.preCompactionContext!(
+				[
+					{
+						role: "user",
+						content: [{ type: "text", text: "NEVER lose wakeup after compaction." }],
+						timestamp: Date.now(),
+					},
+				] as any,
+				{} as any,
+				fakeSessionA,
+			);
+			expect(frame).toBeDefined();
+			expect(hasPendingPostCompactionWakeup(stateRoot, sidA)).toBe(true);
+			expect(hasPendingPostCompactionWakeup(stateRoot, sidB)).toBe(false);
+
+			// Session B must NOT inherit Session A's pending wakeup
+			const prepB = await mimocodeBackend.beforeAgentStartPrompt!(fakeSessionB, "fresh session turn");
+			expect(prepB).toBeUndefined();
+
+			// Session A MUST receive non-empty <=9.5KB wakeup bundle on next turn, then clear on commit()
+			const prepA1 = await mimocodeBackend.beforeAgentStartPrompt!(fakeSessionA, "resume after compaction");
+			expect(prepA1).toBeDefined();
+			expect(prepA1!.context).toBeDefined();
+			expect(prepA1!.context!.length).toBeGreaterThan(200);
+			expect(Buffer.byteLength(prepA1!.context!, "utf-8")).toBeLessThanOrEqual(9_500);
+			expect(prepA1!.commit()).toBe(true);
+			expect(hasPendingPostCompactionWakeup(stateRoot, sidA)).toBe(false);
+
+			// Turn 2 after commit returns undefined (one-shot post-compaction delivery)
+			const prepA2 = await mimocodeBackend.beforeAgentStartPrompt!(fakeSessionA, "normal follow-up turn");
+			expect(prepA2).toBeUndefined();
+
+			markPendingPostCompactionWakeup(stateRoot, sidA);
+			clearPendingPostCompactionWakeup(stateRoot, sidA);
+			expect(hasPendingPostCompactionWakeup(stateRoot, sidA)).toBe(false);
+		} finally {
+			setMemoryRoot(null);
+			resetDatabaseCache();
+			resetContinuityDbCache();
+			if (prevRoot === undefined) delete process.env.OMP_MIMOCODE_ROOT;
+			else process.env.OMP_MIMOCODE_ROOT = prevRoot;
+		}
+	});
 });

@@ -258,11 +258,13 @@ export async function executeDistillSweep(input: {
 	const timeoutMs = timeoutSec * 1000;
 
 	// Zero-packaging rule: single-session trajectories MUST produce 0 fake skills
+	// Exclude child actor rows (parent_id IS NOT NULL) and maintenance sessions
 	const sessCountRow = trajDb
 		.prepare(
 			`SELECT COUNT(DISTINCT id) AS cnt
 			 FROM session
-			 WHERE title NOT IN ('Auto Dream', 'Auto Distill')`,
+			 WHERE parent_id IS NULL
+			   AND COALESCE(title, '') NOT IN ('Auto Dream', 'Auto Distill', 'Checkpoint', 'Checkpoint Update')`,
 		)
 		.get() as { cnt: number } | null;
 	const distinctSessionCount = sessCountRow?.cnt ?? 0;

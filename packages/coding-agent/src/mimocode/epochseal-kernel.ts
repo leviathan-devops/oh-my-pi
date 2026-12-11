@@ -154,10 +154,38 @@ export function openContinuityDb(stateRoot?: string): BunSqlite {
 			tdai_status TEXT NOT NULL,
 			created_at INTEGER NOT NULL
 		);
+
+		CREATE TABLE IF NOT EXISTS session_wakeup_state (
+			session_id TEXT PRIMARY KEY,
+			pending_wakeup INTEGER NOT NULL DEFAULT 0,
+			updated_at INTEGER NOT NULL
+		);
 	`);
 	cachedContinuityPath = targetPath;
 	cachedContinuityDb = sqlite;
 	return sqlite;
+}
+
+export function markPendingPostCompactionWakeup(stateRoot: string, sessionId: string): void {
+	const db = openContinuityDb(stateRoot);
+	db.prepare(
+		`INSERT INTO session_wakeup_state (session_id, pending_wakeup, updated_at)
+		 VALUES (?, 1, ?)
+		 ON CONFLICT(session_id) DO UPDATE SET pending_wakeup = 1, updated_at = excluded.updated_at`,
+	).run(sessionId, Date.now());
+}
+
+export function hasPendingPostCompactionWakeup(stateRoot: string, sessionId: string): boolean {
+	const db = openContinuityDb(stateRoot);
+	const row = db.prepare("SELECT pending_wakeup FROM session_wakeup_state WHERE session_id = ?").get(sessionId) as {
+		pending_wakeup: number;
+	} | null;
+	return (row?.pending_wakeup ?? 0) === 1;
+}
+
+export function clearPendingPostCompactionWakeup(stateRoot: string, sessionId: string): void {
+	const db = openContinuityDb(stateRoot);
+	db.prepare("DELETE FROM session_wakeup_state WHERE session_id = ?").run(sessionId);
 }
 
 export function resetContinuityDbCache(): void {

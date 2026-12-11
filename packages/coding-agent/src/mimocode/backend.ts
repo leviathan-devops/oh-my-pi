@@ -16,9 +16,12 @@ import type { AgentSession } from "../session/agent-session";
 import {
 	appendDeltaToRing,
 	buildWaterFillingWakeupBundle,
+	clearPendingPostCompactionWakeup,
 	extractAndStorePinsFromPrompt,
+	hasPendingPostCompactionWakeup,
 	listActivePins,
 	listPendingDeltas,
+	markPendingPostCompactionWakeup,
 	openContinuityDb,
 	prefilterDeltaBatchWithSystemOne,
 	runAwaitedPreCompactionSeal,
@@ -50,13 +53,13 @@ interface MimocodeSessionResources {
 	stateRoot: string;
 	projectSlug: string;
 	sessionId: string;
-	pendingPostCompactionWakeup: boolean;
+	pendingWakeupSessionId: string | null;
 	inFlightSeal: Promise<unknown> | null;
 	lastPrefilterCode: string;
 	lastTdaiStatus: string;
 }
 
-const kMimocodeSessionResources = Symbol("mimocode.sessionResources");
+const kMimocodeSessionResources = Symbol.for("omp.mimocode.sessionResources");
 
 interface MimocodeAgentSession extends AgentSession {
 	[kMimocodeSessionResources]?: MimocodeSessionResources;
@@ -117,7 +120,7 @@ export const mimocodeBackend: MemoryBackend = {
 				stateRoot,
 				projectSlug,
 				sessionId,
-				pendingPostCompactionWakeup: false,
+				pendingWakeupSessionId: null,
 				inFlightSeal: null,
 				lastPrefilterCode: "IDLE",
 				lastTdaiStatus: "PENDING",
@@ -240,7 +243,8 @@ export const mimocodeBackend: MemoryBackend = {
 
 		extractAndStorePinsFromPrompt({ stateRoot, sessionId: sid, promptText });
 
-		if (!resources?.pendingPostCompactionWakeup) {
+		const wakeupPending = resources?.pendingWakeupSessionId === sid || hasPendingPostCompactionWakeup(stateRoot, sid);
+		if (!wakeupPending) {
 			return undefined;
 		}
 
@@ -254,7 +258,10 @@ export const mimocodeBackend: MemoryBackend = {
 		return {
 			context: wakeup.text,
 			commit: () => {
-				if (resources) resources.pendingPostCompactionWakeup = false;
+				if (resources && resources.pendingWakeupSessionId === sid) {
+					resources.pendingWakeupSessionId = null;
+				}
+				clearPendingPostCompactionWakeup(stateRoot, sid);
 				return true;
 			},
 		};
@@ -284,8 +291,9 @@ export const mimocodeBackend: MemoryBackend = {
 			bumpCompaction: true,
 		});
 
+		markPendingPostCompactionWakeup(stateRoot, sid);
 		if (resources) {
-			resources.pendingPostCompactionWakeup = true;
+			resources.pendingWakeupSessionId = sid;
 			resources.lastTdaiStatus = seal.tdaiStatus;
 			resources.lastPrefilterCode = seal.prefilterCode;
 		}
@@ -307,6 +315,7 @@ export const mimocodeBackend: MemoryBackend = {
 			contDb.prepare("DELETE FROM active_pins WHERE session_id = ?").run(sid);
 			contDb.prepare("DELETE FROM hot_fact_index WHERE session_id = ?").run(sid);
 			contDb.prepare("DELETE FROM epoch_seal_cards WHERE session_id = ?").run(sid);
+			clearPendingPostCompactionWakeup(stateRoot, sid);
 			const projectSlug = deriveMimocodeProjectSlug(cwd);
 			ensureSessionTemplatesSync(stateRoot, sid, projectSlug);
 		}
