@@ -3409,6 +3409,9 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 			inlineExtensions.push(...(options.extensions ?? []));
 			inlineExtensions.push(...(options.topLevelExtensions ?? []));
 			inlineExtensions.push(createAutoresearchExtension);
+			if (cfgMemoryBackend.get(settings) === "mimocode") {
+				inlineExtensions.push((await import("./mimocode/extension")).createMimocodeRuntimeExtension);
+			}
 			// Discovered MCP tools register through their own extension; the file custom
 			// tools stay a separate per-cwd extension so a cwd change can swap them alone.
 			if (initialMcpManagerTools.length > 0) {
