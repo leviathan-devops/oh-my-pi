@@ -15,6 +15,11 @@
 # preload shim alongside this file.
 set -e
 
+if [ "${1:-}" = "update" ] && [ -x "${HOME}/.omp/agent/bin/omp-upstream-sync.sh" ]; then
+	shift
+	exec "${HOME}/.omp/agent/bin/omp-upstream-sync.sh" "$@"
+fi
+
 # Resolve this script's real location even when invoked through a symlink
 # (`$HOME/.bun/bin/omp` -> this file).
 self=$0
