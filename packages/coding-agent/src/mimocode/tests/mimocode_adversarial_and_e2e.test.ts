@@ -329,11 +329,16 @@ describe("W3+W4 Adversarial-First & Native MiMo-Code Backend Suite", () => {
 				}
 				if (mode === "hang") {
 					await new Promise(r => setTimeout(r, 2500));
-					return new Response(JSON.stringify({ choices: [{ message: { content: '{"scores":[0.9]}' } }] }));
+					return new Response(JSON.stringify({ answers: { d0: { type: "noul", noul: 0.9 } } }));
 				}
 				return new Response(
 					JSON.stringify({
-						choices: [{ message: { content: '{"scores":[0.91, 0.14, 0.77]}' } }],
+						model: "imajev-4b",
+						answers: {
+							d0: { type: "noul", noul: 0.91, abstained: false },
+							d1: { type: "noul", noul: 0.14, abstained: false },
+							d2: { type: "noul", noul: 0.77, abstained: false },
+						},
 					}),
 					{ status: 200, headers: { "Content-Type": "application/json" } },
 				);

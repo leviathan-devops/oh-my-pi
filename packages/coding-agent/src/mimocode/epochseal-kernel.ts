@@ -99,8 +99,8 @@ export function openContinuityDb(stateRoot?: string): BunSqlite {
 	if (cachedContinuityDb) {
 		try {
 			cachedContinuityDb.close();
-		} catch {
-			// ignore close error on rotated cache
+		} catch (closeErr) {
+			console.error("[omp.mimocode.continuity] failed closing rotated sqlite handle:", String(closeErr));
 		}
 		cachedContinuityDb = null;
 	}
@@ -164,8 +164,8 @@ export function resetContinuityDbCache(): void {
 	if (cachedContinuityDb) {
 		try {
 			cachedContinuityDb.close();
-		} catch {
-			// ignore close error
+		} catch (closeErr) {
+			console.error("[omp.mimocode.continuity] failed closing cached sqlite handle:", String(closeErr));
 		}
 	}
 	cachedContinuityDb = null;
@@ -309,50 +309,72 @@ export function pruneHotFactsToCap(
 	return { totalAfterGc: row?.cnt ?? 0 };
 }
 
-export function resolveSystemOneBaseUrl(): string {
-	return (
+export function resolveSystemOneEndpoint(explicitUrl?: string): string {
+	const raw = (
+		explicitUrl ||
 		process.env.OMP_SYSTEMONE_URL ||
 		process.env.SYSTEMONE_URL ||
 		process.env.AGY_SYSTEMONE_URL ||
-		"http://127.0.0.1:8090"
-	).replace(/\/+$/, "");
+		"http://127.0.0.1:8090/v1/systemone"
+	)
+		.trim()
+		.replace(/\/+$/, "");
+	return raw.endsWith("/v1/systemone") ? raw : `${raw}/v1/systemone`;
 }
 
-function parsePrefilterScores(rawText: string, expectedLen: number): number[] | null {
-	const trimmed = rawText.trim();
-	const jsonMatch = trimmed.match(/\{[\s\S]*\}/) || trimmed.match(/\[[\s\S]*\]/);
-	if (!jsonMatch) return null;
-	try {
-		const parsed = JSON.parse(jsonMatch[0]) as unknown;
-		let arr: unknown[] | null = null;
-		if (Array.isArray(parsed)) arr = parsed;
-		else if (parsed && typeof parsed === "object") {
-			const rec = parsed as Record<string, unknown>;
-			if (Array.isArray(rec.scores)) arr = rec.scores;
-			else if (Array.isArray(rec.probabilities)) arr = rec.probabilities;
-			else if (Array.isArray(rec.results)) arr = rec.results;
+function extractNoulProb(entry: unknown): number | null {
+	if (typeof entry === "number" && Number.isFinite(entry)) {
+		return Math.max(0, Math.min(1, entry));
+	}
+	if (!entry || typeof entry !== "object") return null;
+	const rec = entry as Record<string, unknown>;
+	if (typeof rec.noul === "number" && Number.isFinite(rec.noul)) {
+		return Math.max(0, Math.min(1, rec.noul));
+	}
+	for (const pkey of ["probabilities", "probs"]) {
+		const pmap = rec[pkey];
+		if (pmap && typeof pmap === "object") {
+			const pm = pmap as Record<string, unknown>;
+			for (const k of ["true", "yes", "True", "YES"]) {
+				if (typeof pm[k] === "number" && Number.isFinite(pm[k])) {
+					return Math.max(0, Math.min(1, pm[k] as number));
+				}
+			}
 		}
-		if (!arr || arr.length === 0) return null;
+	}
+	for (const skey of ["prob", "true_prob", "p_true", "score", "p"]) {
+		if (typeof rec[skey] === "number" && Number.isFinite(rec[skey])) {
+			return Math.max(0, Math.min(1, rec[skey] as number));
+		}
+	}
+	return null;
+}
+
+function parseSystemOneBatchResponse(payload: Record<string, unknown>, qids: readonly string[]): number[] | null {
+	const answers = (payload.answers || payload.results) as Record<string, unknown> | undefined;
+	if (answers && typeof answers === "object" && !Array.isArray(answers)) {
 		const scores: number[] = [];
-		for (let i = 0; i < expectedLen; i++) {
-			const v = arr[i];
-			const n =
-				typeof v === "number"
-					? v
-					: typeof v === "object" && v !== null
-						? Number((v as Record<string, unknown>).p ?? (v as Record<string, unknown>).score ?? 0)
-						: Number(v);
-			if (!Number.isFinite(n)) return null;
-			scores.push(Math.max(0, Math.min(1, n)));
+		for (const qid of qids) {
+			const p = extractNoulProb(answers[qid]);
+			if (p === null) return null;
+			scores.push(p);
 		}
 		return scores;
-	} catch {
-		return null;
 	}
+	if (Array.isArray(payload.scores) && payload.scores.length >= qids.length) {
+		const scores: number[] = [];
+		for (let i = 0; i < qids.length; i++) {
+			const p = extractNoulProb(payload.scores[i]);
+			if (p === null) return null;
+			scores.push(p);
+		}
+		return scores;
+	}
+	return null;
 }
 
 /**
- * 70/30 System One (`:8090`) batched prefilter for pending `delta_staging_ring` rows.
+ * 70/30 System One (`:8090/v1/systemone`) batched `noul` prefilter for pending `delta_staging_ring` rows.
  * Fails LOUD with `SYSTEMONE_UNAVAILABLE` on HTTP 5xx, timeout, or network outage — never
  * silently degrades or fakes scores.
  */
@@ -394,27 +416,30 @@ export async function prefilterDeltaBatchWithSystemOne(input: {
 		return { ok: true, code: "NO_PENDING_DELTAS", detail: "0 unscored deltas", kept: [], dropped: [], scores: [] };
 	}
 
-	const baseUrl = (input.systemOneUrl || resolveSystemOneBaseUrl()).replace(/\/+$/, "");
-	const promptItems = rows.map((r, i) => `[${i}] (${r.kind}) ${r.payload.slice(0, 420)}`).join("\n");
+	const endpoint = resolveSystemOneEndpoint(input.systemOneUrl);
+	const stateText = rows.map((r, i) => `[${i}] (${r.kind}) ${r.payload.slice(0, 420)}`).join("\n");
+	const qids: string[] = [];
+	const questions: Record<string, { type: "noul"; instructions: string }> = {};
+	for (let i = 0; i < rows.length; i++) {
+		const qid = `d${i}`;
+		qids.push(qid);
+		questions[qid] = {
+			type: "noul",
+			instructions: `Is delta [${i}] a durable engineering decision, bug root-cause, verified file/config change, constraint, or milestone worth preserving across context compaction (as opposed to transient chatter or noisy directory listings)?`,
+		};
+	}
+
 	const ctrl = new AbortController();
 	const timer = setTimeout(() => ctrl.abort(), timeoutMs);
 
 	try {
-		const resp = await fetch(`${baseUrl}/v1/chat/completions`, {
+		const resp = await fetch(endpoint, {
 			method: "POST",
 			headers: { "Content-Type": "application/json" },
 			body: JSON.stringify({
-				model: process.env.OMP_SYSTEMONE_MODEL || "imajev-4b",
-				temperature: 0,
-				max_tokens: 128,
-				messages: [
-					{
-						role: "system",
-						content:
-							'You are System One durable-memory prefilter. Score each delta from 0.0 to 1.0 for durable cross-turn engineering importance (decisions, bugs, file changes, test outcomes, constraints >= 0.65; noise/chatter <= 0.30). Reply strictly as JSON: {"scores":[...]}',
-					},
-					{ role: "user", content: promptItems },
-				],
+				model: process.env.OMP_SYSTEMONE_MODEL || process.env.PARAGON_SYSTEMONE_MODEL || "imajev-4b",
+				state: stateText.slice(0, 8000),
+				questions,
 			}),
 			signal: ctrl.signal,
 		});
@@ -423,27 +448,20 @@ export async function prefilterDeltaBatchWithSystemOne(input: {
 			return {
 				ok: false,
 				code: "SYSTEMONE_UNAVAILABLE",
-				detail: `HTTP ${resp.status} from ${baseUrl}/v1/chat/completions`,
+				detail: `HTTP ${resp.status} from ${endpoint}`,
 				kept: [],
 				dropped: [],
 				scores: [],
 			};
 		}
 
-		const json = (await resp.json()) as {
-			choices?: Array<{ message?: { content?: string }; text?: string }>;
-			scores?: number[];
-		};
-		const content =
-			json.choices?.[0]?.message?.content ??
-			json.choices?.[0]?.text ??
-			(json.scores ? JSON.stringify({ scores: json.scores }) : "");
-		const scores = parsePrefilterScores(content, rows.length);
+		const json = (await resp.json()) as Record<string, unknown>;
+		const scores = parseSystemOneBatchResponse(json, qids);
 		if (!scores) {
 			return {
 				ok: false,
 				code: "SYSTEMONE_UNAVAILABLE",
-				detail: `MALFORMED_SYSTEMONE_JSON: ${content.slice(0, 160)}`,
+				detail: `MALFORMED_SYSTEMONE_JSON: ${JSON.stringify(json).slice(0, 180)}`,
 				kept: [],
 				dropped: [],
 				scores: [],
@@ -487,7 +505,7 @@ export async function prefilterDeltaBatchWithSystemOne(input: {
 		return {
 			ok: false,
 			code: "SYSTEMONE_UNAVAILABLE",
-			detail: `SYSTEMONE_CALL_FAILED (${baseUrl}): ${msg}`,
+			detail: `SYSTEMONE_CALL_FAILED (${endpoint}): ${msg}`,
 			kept: [],
 			dropped: [],
 			scores: [],
