@@ -858,6 +858,7 @@ export class InteractiveMode implements InteractiveModeContext {
 	goalModeEnabled = false;
 	goalModePaused = false;
 	vibeModeEnabled = false;
+	codemodeModeEnabled = false;
 	planModePlanFilePath: string | undefined = undefined;
 	loopModeEnabled = false;
 	loopModePaused = false;
@@ -868,6 +869,7 @@ export class InteractiveMode implements InteractiveModeContext {
 	#reportedModeState: SessionModeState = {
 		plan: { status: "inactive" },
 		vibe: { status: "inactive" },
+		codemode: { status: "inactive" },
 		goal: { status: "inactive" },
 		loop: { status: "inactive" },
 	};
@@ -1410,6 +1412,7 @@ export class InteractiveMode implements InteractiveModeContext {
 	// From `/guided-goal` kickoff until the interview ends; while set, short replies like "c" are answers.
 	#guidedGoalInterviewActive = false;
 	#vibeModePreviousTools: string[] | undefined;
+	#codemodePreviousTools: string[] | undefined;
 	#vibeModeOwnerScope: VibeOwnerScope | undefined;
 	// In-flight #enterVibeMode: loop resets treat it as active, a concurrent /vibe awaits it.
 	#vibeModeEntry: Promise<void> | undefined;
@@ -3230,6 +3233,7 @@ export class InteractiveMode implements InteractiveModeContext {
 				? { status: "active", planFilePath: this.session.getPlanModeState()?.planFilePath }
 				: { status: "inactive" },
 			vibe: { status: this.vibeModeEnabled ? "active" : "inactive" },
+			codemode: { status: this.codemodeModeEnabled ? "active" : "inactive" },
 			goal:
 				goalActive || this.goalModePaused
 					? {
@@ -3331,6 +3335,7 @@ export class InteractiveMode implements InteractiveModeContext {
 				}
 				if (goalBlocks) return conflict("goal");
 				if (this.vibeModeEnabled) return conflict("vibe");
+				if (this.codemodeModeEnabled) return conflict("codemode");
 				return () => this.#enterPlanMode();
 			case "vibe":
 				if (request.action === "exit") return this.vibeModeEnabled ? () => this.#exitVibeMode() : undefined;
@@ -3338,6 +3343,7 @@ export class InteractiveMode implements InteractiveModeContext {
 				if (this.vibeModeEnabled) return undefined;
 				if (this.planModeEnabled) return conflict("plan");
 				if (goalBlocks) return conflict("goal");
+				if (this.codemodeModeEnabled) return conflict("codemode");
 				return () => this.#enterVibeMode();
 			case "goal":
 				switch (request.action) {
@@ -3357,6 +3363,7 @@ export class InteractiveMode implements InteractiveModeContext {
 						if (!cfgGoalEnabled.get(this.session.settings)) return goalDisabled;
 						if (this.planModeEnabled) return conflict("plan");
 						if (this.vibeModeEnabled) return conflict("vibe");
+						if (this.codemodeModeEnabled) return conflict("codemode");
 						return () => this.#enterGoalMode({ objective, tokenBudget: budget });
 					}
 					case "pause":
@@ -3375,6 +3382,15 @@ export class InteractiveMode implements InteractiveModeContext {
 						};
 				}
 				break;
+			case "codemode":
+				if (request.action === "exit") return this.codemodeModeEnabled ? () => this.#exitCodemode() : undefined;
+				if (request.action !== "enter") break;
+				if (this.codemodeModeEnabled) return undefined;
+				if (this.vibeModeEnabled) return conflict("vibe");
+				if (this.planModeEnabled) return conflict("plan");
+				if (goalBlocks) return conflict("goal");
+				if (this.loopModeEnabled) return conflict("loop");
+				return () => this.#enterCodemode();
 			case "loop": {
 				if (request.action === "exit") return this.loopModeEnabled ? async () => this.disableLoopMode() : undefined;
 				if (request.action !== "enter") break;
@@ -3411,6 +3427,7 @@ export class InteractiveMode implements InteractiveModeContext {
 						this.#syncLoopModeStatus();
 					};
 				}
+				if (this.codemodeModeEnabled) return conflict("codemode");
 				return async () => {
 					this.#enableLoopMode(limit, condition, prompt !== undefined);
 					if (prompt !== undefined) this.setLoopPrompt(prompt);
@@ -4598,6 +4615,12 @@ export class InteractiveMode implements InteractiveModeContext {
 			}
 			this.#updateVibeModeStatus();
 		}
+		if (this.codemodeModeEnabled) {
+			await this.session.deactivateCodemodeTools(this.#codemodePreviousTools ?? []);
+			this.codemodeModeEnabled = false;
+			this.#codemodePreviousTools = undefined;
+			this.#updateCodemodeStatus();
+		}
 	}
 
 	/** Reconcile mode state from session entries on resume/switch. */
@@ -5650,6 +5673,73 @@ export class InteractiveMode implements InteractiveModeContext {
 		}
 		await this.#steerPrompt(text, input);
 		return true;
+	}
+
+	/**
+	 * `/codemode` toggle. Entering physically removes the direct loop/mutation
+	 * toolset (edit/write/bash/task/…) — all remaining work flows through
+	 * programs (`eval` cells, `psycho_run`); exiting restores the previous set.
+	 * Session-live only in v1 (no mode persistence across resume).
+	 */
+	async handleCodemodeModeCommand(
+		_initialPrompt?: string,
+		_input?: Pick<SubmittedUserInput, "richText" | "images" | "imageLinks">,
+	): Promise<boolean> {
+		if (this.codemodeModeEnabled) {
+			await this.#exitCodemode();
+			return false;
+		}
+		if (this.vibeModeEnabled) {
+			this.showWarning("Exit vibe mode first.");
+			return false;
+		}
+		if (this.planModeEnabled) {
+			this.showWarning("Exit plan mode first.");
+			return false;
+		}
+		if (this.goalModeEnabled || this.goalModePaused) {
+			this.showWarning("Exit goal mode first.");
+			return false;
+		}
+		if (this.loopModeEnabled) {
+			this.showWarning("Exit loop mode first.");
+			return false;
+		}
+		await this.#enterCodemode();
+		return false;
+	}
+
+	async #enterCodemode(): Promise<void> {
+		if (this.codemodeModeEnabled) return;
+		if (this.vibeModeEnabled) return this.showWarning("Exit vibe mode first.");
+		if (this.planModeEnabled) return this.showWarning("Exit plan mode first.");
+		if (this.goalModeEnabled || this.goalModePaused) return this.showWarning("Exit goal mode first.");
+		if (this.loopModeEnabled) return this.showWarning("Exit loop mode first.");
+		const previousTools = this.session.getEnabledToolNames();
+		await this.session.activateCodemodeTools();
+		this.#codemodePreviousTools = previousTools;
+		this.codemodeModeEnabled = true;
+		// The toolset changed: suppress the predictable cache-miss marker on the next turn.
+		this.lastAssistantUsage = undefined;
+		this.#updateCodemodeStatus();
+		this.showStatus(
+			"Codemode enabled. Direct tools (edit/write/bash/task/…) are physically removed — structure all work as programs (eval cells, psycho_run) and execute those. Reads, ripwire, jev, psychoscript and gates stay. Run /codemode again to exit.",
+		);
+	}
+
+	async #exitCodemode(): Promise<void> {
+		if (!this.codemodeModeEnabled) return;
+		if (this.session.isStreaming) await this.session.abort();
+		await this.session.deactivateCodemodeTools(this.#codemodePreviousTools ?? []);
+		this.codemodeModeEnabled = false;
+		this.#codemodePreviousTools = undefined;
+		this.lastAssistantUsage = undefined;
+		this.#updateCodemodeStatus();
+		this.showStatus("Codemode disabled. Direct tools restored.");
+	}
+
+	#updateCodemodeStatus(): void {
+		this.statusLine.setModes({ codemode: this.codemodeModeEnabled });
 	}
 
 	/**

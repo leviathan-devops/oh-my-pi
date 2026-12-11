@@ -411,6 +411,7 @@ describe("ctx.sessionModes in the interactive TUI", () => {
 		expect(modes.getState()).toEqual({
 			plan: { status: "inactive" },
 			vibe: { status: "inactive" },
+			codemode: { status: "inactive" },
 			goal: { status: "inactive" },
 			loop: { status: "inactive" },
 		});

@@ -693,6 +693,7 @@ export interface InteractiveModeContext {
 	todoExpanded: boolean;
 	planModeEnabled: boolean;
 	vibeModeEnabled: boolean;
+	codemodeModeEnabled: boolean;
 	goalModeEnabled: boolean;
 	goalModePaused: boolean;
 	loopModeEnabled: boolean;
@@ -1231,6 +1232,10 @@ export interface InteractiveModeContext {
 		input?: Pick<SubmittedUserInput, "richText" | "images" | "imageLinks">,
 	): Promise<boolean>;
 	handleVibeModeCommand(
+		initialPrompt?: string,
+		input?: Pick<SubmittedUserInput, "richText" | "images" | "imageLinks">,
+	): Promise<boolean>;
+	handleCodemodeModeCommand(
 		initialPrompt?: string,
 		input?: Pick<SubmittedUserInput, "richText" | "images" | "imageLinks">,
 	): Promise<boolean>;

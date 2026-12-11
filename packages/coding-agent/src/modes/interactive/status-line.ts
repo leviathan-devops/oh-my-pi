@@ -107,6 +107,7 @@ export interface StatusModes {
 	plan?: boolean;
 	goal?: { enabled: boolean; paused: boolean };
 	vibe?: boolean;
+	codemode?: boolean;
 	loop?: { state: "waiting" | "running" | "paused"; limit?: LoopLimitRuntime; condition?: LoopConditionConfig };
 	vim?: StatusFacts["vim"];
 	stream?: { viewers: number };
@@ -810,6 +811,7 @@ export class SessionStatusLine implements StatusLineModel {
 					}
 				: {}),
 			...(modes.vibe ? { vibe: true } : {}),
+			...(modes.codemode ? { codemode: true } : {}),
 			...(modes.loop ? { loop: modes.loop } : {}),
 			...(modes.vim ? { vim: modes.vim } : {}),
 			...(collab ? { collab: { role: collab.role, participantCount: collab.participantCount } } : {}),

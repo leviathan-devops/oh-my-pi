@@ -343,6 +343,19 @@ export const BUILTIN_MODE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 		handleTui: draftModeHandler((ctx, prompt, input) => ctx.handleVibeModeCommand(prompt, input)),
 	},
 	{
+		name: "codemode",
+		icon: "computer",
+		description: "Toggle codemode (program-first: direct loop tools physically removed; all work via eval/psycho_run programs)",
+		getTuiAutocompleteDescription: runtime => {
+			if (runtime.ctx.codemodeModeEnabled) return "Codemode: on";
+			if (runtime.ctx.vibeModeEnabled) return "Codemode: blocked by vibe mode";
+			if (runtime.ctx.goalModeEnabled) return "Codemode: blocked by goal mode";
+			if (runtime.ctx.planModeEnabled) return "Codemode: blocked by plan mode";
+			return "Codemode: off";
+		},
+		handleTui: draftModeHandler((ctx, prompt, input) => ctx.handleCodemodeModeCommand(prompt, input)),
+	},
+	{
 		name: "goal",
 		icon: "goal",
 		description: "Toggle goal mode (persistent autonomous objective for this session)",

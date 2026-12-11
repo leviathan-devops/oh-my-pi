@@ -515,6 +515,23 @@ interface ToolCommandMountNoticeProjection {
  */
 type PromptRefreshMode = "implicit" | "on-change" | "force";
 
+/** Tools physically removed while codemode is active: direct mutation + agent-loop drivers.
+ *  Everything else (eval kernel, read/grep/glob/find, ripwire, jev, psychoscript MCP,
+ *  spec-audit, web_search, todo, ask) stays — all remaining work flows through
+ *  reviewed programs (`eval` cells, `psycho_run`), never direct loop calls. */
+const CODEMODE_BLOCKED_TOOLS: Record<string, true> = {
+	edit: true, write: true, bash: true, user_bash: true, task: true, wait: true,
+	computer: true, "container-testing": true, pinebox: true, plutus_browser: true,
+	hydra_wave: true, ast_edit: true, debug: true, lsp: true, memory: true,
+};
+const CODEMODE_BLOCKED_SUBSTRINGS = ["intercom", "jarvis_", "computer_use", "serena"];
+
+/** Whether a tool name is physically removed from the active set during codemode. */
+export function isCodemodeBlockedToolName(name: string): boolean {
+	if (CODEMODE_BLOCKED_TOOLS[name] === true) return true;
+	return CODEMODE_BLOCKED_SUBSTRINGS.some(part => name.includes(part));
+}
+
 export class SessionTools {
 	readonly #host: SessionToolsHost;
 	#autoApprove: boolean;
@@ -1322,6 +1339,29 @@ export class SessionTools {
 			this.#uninstallVibeTools();
 			await this.#applyActiveToolsByName([
 				...nextToolNames,
+				...(this.#vibeDeferredMcpRefresh ? this.#mcpManagerToolNames : []),
+			]);
+			this.#vibeDeferredMcpRefresh = false;
+		});
+	}
+
+	/** Activates codemode: removes direct loop/mutation tools from the active set. */
+	activateCodemodeTools(): Promise<void> {
+		return this.runToolRegistryMutation(async () => {
+			const nextEnabled = this.getEnabledToolNames().filter(name => !isCodemodeBlockedToolName(name));
+			await this.#applyActiveToolsByName([
+				...nextEnabled,
+				...(this.#vibeDeferredMcpRefresh ? this.#mcpManagerToolNames : []),
+			]);
+			this.#vibeDeferredMcpRefresh = false;
+		});
+	}
+
+	/** Deactivates codemode, restoring the pre-codemode tool set. */
+	deactivateCodemodeTools(previousToolNames: string[]): Promise<void> {
+		return this.runToolRegistryMutation(async () => {
+			await this.#applyActiveToolsByName([
+				...previousToolNames,
 				...(this.#vibeDeferredMcpRefresh ? this.#mcpManagerToolNames : []),
 			]);
 			this.#vibeDeferredMcpRefresh = false;

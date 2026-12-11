@@ -9042,6 +9042,16 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		return this.#tools.removeVibeToolsPreservingActive();
 	}
 
+	/** Activates codemode: physically removes direct loop/mutation tools (programs only). */
+	activateCodemodeTools(): Promise<void> {
+		return this.#tools.activateCodemodeTools();
+	}
+
+	/** Deactivates codemode, restoring the pre-codemode tool set. */
+	deactivateCodemodeTools(previousToolNames: string[]): Promise<void> {
+		return this.#tools.deactivateCodemodeTools(previousToolNames);
+	}
+
 	#resolveActiveEditMode(): EditModeSetting {
 		return this.#tools.resolveActiveEditMode();
 	}
