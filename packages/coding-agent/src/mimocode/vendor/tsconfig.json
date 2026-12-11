@@ -1,0 +1,25 @@
+{
+  "compilerOptions": {
+    "target": "ESNext",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "strict": false,
+    "skipLibCheck": true,
+    "noEmit": true,
+    "paths": {
+      "@/*": ["./*"],
+      "@mimo-ai/plugin": ["./host-shim/mimo-plugin.ts"]
+    }
+  },
+  "include": [
+    "host-shim/**/*.ts",
+    "agent/**/*",
+    "history/**/*.ts",
+    "memory/**/*.ts",
+    "plugin/**/*.ts",
+    "session/**/*.ts",
+    "tool/**/*.ts",
+    "util/**/*.ts",
+    "*.ts"
+  ]
+}

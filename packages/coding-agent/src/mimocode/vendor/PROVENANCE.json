@@ -1,0 +1,338 @@
+{
+  "upstream_repo": "https://github.com/XiaomiMiMo/MiMo-Code",
+  "commit": "a2ad358ac6612a567240e143124b32978f31ebd6",
+  "commit_date": "2026-11-30T10:29:24Z",
+  "extracted_at": "2026-11-30T21:02:04Z",
+  "file_count": 46,
+  "files": {
+    "agent/prompt/checkpoint-writer.txt": {
+      "upstream_path": "packages/cli/src/agent/prompt/checkpoint-writer.txt",
+      "upstream_sha256": "12b255f8c8070e600f4d7c8234c114b53b7846ac6f54be15754c387442735aee",
+      "local_sha256": "12b255f8c8070e600f4d7c8234c114b53b7846ac6f54be15754c387442735aee",
+      "bytes": 12625,
+      "delta": "verbatim"
+    },
+    "agent/prompt/distill.txt": {
+      "upstream_path": "packages/cli/src/agent/prompt/distill.txt",
+      "upstream_sha256": "8ae47769d8403dc69cd322d1fca8f7efe6909a6d47176584571700957fb17aa6",
+      "local_sha256": "8ae47769d8403dc69cd322d1fca8f7efe6909a6d47176584571700957fb17aa6",
+      "bytes": 8726,
+      "delta": "verbatim"
+    },
+    "agent/prompt/dream.txt": {
+      "upstream_path": "packages/cli/src/agent/prompt/dream.txt",
+      "upstream_sha256": "5f462af5e4062aceb32d209e02e2caa919ebdf86a434480f63281f8027e767d9",
+      "local_sha256": "5f462af5e4062aceb32d209e02e2caa919ebdf86a434480f63281f8027e767d9",
+      "bytes": 7153,
+      "delta": "verbatim"
+    },
+    "history/chunk-write.ts": {
+      "upstream_path": "packages/cli/src/history/chunk-write.ts",
+      "upstream_sha256": "1006c815ea36db0fc74d304267adb6b4c96d7b6d02e795261db7d3fb72551b6c",
+      "local_sha256": "1006c815ea36db0fc74d304267adb6b4c96d7b6d02e795261db7d3fb72551b6c",
+      "bytes": 1771,
+      "delta": "verbatim"
+    },
+    "history/chunk.ts": {
+      "upstream_path": "packages/cli/src/history/chunk.ts",
+      "upstream_sha256": "16a2b4c07865464f4a0533d9b0af70a03ad80724fe53d58ffda9cd5548f6ba75",
+      "local_sha256": "16a2b4c07865464f4a0533d9b0af70a03ad80724fe53d58ffda9cd5548f6ba75",
+      "bytes": 285,
+      "delta": "verbatim"
+    },
+    "history/extract.ts": {
+      "upstream_path": "packages/cli/src/history/extract.ts",
+      "upstream_sha256": "69946f9f75085a80f7ca9ce36a549e4744a856b50b2589a607569a2f7e0ee29a",
+      "local_sha256": "69946f9f75085a80f7ca9ce36a549e4744a856b50b2589a607569a2f7e0ee29a",
+      "bytes": 7020,
+      "delta": "verbatim"
+    },
+    "history/fts-query.ts": {
+      "upstream_path": "packages/cli/src/history/fts-query.ts",
+      "upstream_sha256": "894bbd01d6e09d832030cc6e3d6df42edc62c88f13685a706752d8a7e6ae2ba8",
+      "local_sha256": "894bbd01d6e09d832030cc6e3d6df42edc62c88f13685a706752d8a7e6ae2ba8",
+      "bytes": 2145,
+      "delta": "verbatim"
+    },
+    "history/fts.sql.ts": {
+      "upstream_path": "packages/cli/src/history/fts.sql.ts",
+      "upstream_sha256": "91fe8231eaaa6f77d1f627d5d2a1297042fce3f2c5382a9a50eef5ed5e35f167",
+      "local_sha256": "91fe8231eaaa6f77d1f627d5d2a1297042fce3f2c5382a9a50eef5ed5e35f167",
+      "bytes": 1326,
+      "delta": "verbatim"
+    },
+    "history/import.ts": {
+      "upstream_path": "packages/cli/src/history/import.ts",
+      "upstream_sha256": "43cbe722a497f2b6f76cae165fc49a0aaac90a8c94eb80a2bba6886e63bf0799",
+      "local_sha256": "43cbe722a497f2b6f76cae165fc49a0aaac90a8c94eb80a2bba6886e63bf0799",
+      "bytes": 2231,
+      "delta": "verbatim"
+    },
+    "history/index-preview.ts": {
+      "upstream_path": "packages/cli/src/history/index-preview.ts",
+      "upstream_sha256": "c02c4e2592731f0cc7eac8cb536328bc0bb92da5739cd5ad8f0e5d7ebbf26f76",
+      "local_sha256": "c02c4e2592731f0cc7eac8cb536328bc0bb92da5739cd5ad8f0e5d7ebbf26f76",
+      "bytes": 793,
+      "delta": "verbatim"
+    },
+    "history/index.ts": {
+      "upstream_path": "packages/cli/src/history/index.ts",
+      "upstream_sha256": "6675472da2338c4e43abb02a91b164cb01da567bad0067cef4fbcab70881a9b8",
+      "local_sha256": "6675472da2338c4e43abb02a91b164cb01da567bad0067cef4fbcab70881a9b8",
+      "bytes": 241,
+      "delta": "verbatim"
+    },
+    "history/media.ts": {
+      "upstream_path": "packages/cli/src/history/media.ts",
+      "upstream_sha256": "e35abf9bca66aaa567ba51ac7482a59fce453af1bad1768d735a29479a18c8c1",
+      "local_sha256": "e35abf9bca66aaa567ba51ac7482a59fce453af1bad1768d735a29479a18c8c1",
+      "bytes": 7071,
+      "delta": "verbatim"
+    },
+    "history/projection.ts": {
+      "upstream_path": "packages/cli/src/history/projection.ts",
+      "upstream_sha256": "06cfe5878372c6e322380147b52de8c8c5287c39521b4cafd91c05c7e2a55923",
+      "local_sha256": "06cfe5878372c6e322380147b52de8c8c5287c39521b4cafd91c05c7e2a55923",
+      "bytes": 2514,
+      "delta": "verbatim"
+    },
+    "history/resolve.ts": {
+      "upstream_path": "packages/cli/src/history/resolve.ts",
+      "upstream_sha256": "2c5b2c6011c9b1e62963647220b446455edb7ae2765cefe47862c316aa2a6b35",
+      "local_sha256": "2c5b2c6011c9b1e62963647220b446455edb7ae2765cefe47862c316aa2a6b35",
+      "bytes": 2774,
+      "delta": "verbatim"
+    },
+    "history/service.ts": {
+      "upstream_path": "packages/cli/src/history/service.ts",
+      "upstream_sha256": "c67345d9d8dfc048b3e4dec3eb940e4dd326116d6d2490a1948725f935e30073",
+      "local_sha256": "c67345d9d8dfc048b3e4dec3eb940e4dd326116d6d2490a1948725f935e30073",
+      "bytes": 12670,
+      "delta": "verbatim"
+    },
+    "history/writer.ts": {
+      "upstream_path": "packages/cli/src/history/writer.ts",
+      "upstream_sha256": "34f0c564c5076ac049040ade89b828650e583fbad113eb116759afa892d7153d",
+      "local_sha256": "34f0c564c5076ac049040ade89b828650e583fbad113eb116759afa892d7153d",
+      "bytes": 3032,
+      "delta": "verbatim"
+    },
+    "memory/fts-query.ts": {
+      "upstream_path": "packages/cli/src/memory/fts-query.ts",
+      "upstream_sha256": "ab962db38bb012cbbd8fab99023617af2af405c9db94bbcb258ab91b7e6904b1",
+      "local_sha256": "ab962db38bb012cbbd8fab99023617af2af405c9db94bbcb258ab91b7e6904b1",
+      "bytes": 2107,
+      "delta": "verbatim"
+    },
+    "memory/fts.sql.ts": {
+      "upstream_path": "packages/cli/src/memory/fts.sql.ts",
+      "upstream_sha256": "3d0d2189255ec92df5f716f109a443f4e45f845ee1673729233ea8bfffb4c570",
+      "local_sha256": "3d0d2189255ec92df5f716f109a443f4e45f845ee1673729233ea8bfffb4c570",
+      "bytes": 775,
+      "delta": "verbatim"
+    },
+    "memory/index.ts": {
+      "upstream_path": "packages/cli/src/memory/index.ts",
+      "upstream_sha256": "f664a07cb020252c7353fad1c12cc412841687ea737e54910ea95e7ce33fed01",
+      "local_sha256": "f664a07cb020252c7353fad1c12cc412841687ea737e54910ea95e7ce33fed01",
+      "bytes": 36,
+      "delta": "verbatim"
+    },
+    "memory/paths.ts": {
+      "upstream_path": "packages/cli/src/memory/paths.ts",
+      "upstream_sha256": "f8927dde1d2557c17b8896fb172661588f7ca0db0bd2c5860e5d2e5467cac33f",
+      "local_sha256": "f8927dde1d2557c17b8896fb172661588f7ca0db0bd2c5860e5d2e5467cac33f",
+      "bytes": 4742,
+      "delta": "verbatim"
+    },
+    "memory/reconcile.ts": {
+      "upstream_path": "packages/cli/src/memory/reconcile.ts",
+      "upstream_sha256": "bd176541b47aad42e88b2f2f7b03f0e781b5698f7f2f05b9c7167eadfca06fbe",
+      "local_sha256": "bd176541b47aad42e88b2f2f7b03f0e781b5698f7f2f05b9c7167eadfca06fbe",
+      "bytes": 4865,
+      "delta": "verbatim"
+    },
+    "memory/search-text.ts": {
+      "upstream_path": "packages/cli/src/memory/search-text.ts",
+      "upstream_sha256": "72f0a4a5d04086cc7b2a0643b6d287154b8cbfb96b136f228f4e6949582c0659",
+      "local_sha256": "72f0a4a5d04086cc7b2a0643b6d287154b8cbfb96b136f228f4e6949582c0659",
+      "bytes": 1575,
+      "delta": "verbatim"
+    },
+    "memory/service.ts": {
+      "upstream_path": "packages/cli/src/memory/service.ts",
+      "upstream_sha256": "8a33c3748b914c0b39f0339883e75a9a46f7877861e9d673602850b34d392dcc",
+      "local_sha256": "8a33c3748b914c0b39f0339883e75a9a46f7877861e9d673602850b34d392dcc",
+      "bytes": 5927,
+      "delta": "verbatim"
+    },
+    "memory/write-gate.ts": {
+      "upstream_path": "packages/cli/src/memory/write-gate.ts",
+      "upstream_sha256": "e4a0fcbbaae06b8b8718943accc9b6dcd4dde6e522a304e738f277aa6431a597",
+      "local_sha256": "e4a0fcbbaae06b8b8718943accc9b6dcd4dde6e522a304e738f277aa6431a597",
+      "bytes": 1343,
+      "delta": "verbatim"
+    },
+    "plugin/checkpoint-splitover.ts": {
+      "upstream_path": "packages/cli/src/plugin/checkpoint-splitover.ts",
+      "upstream_sha256": "ce5e0a58269611ac349cbf3bc754a671f9d83005962e4772cc045caca07bc4b8",
+      "local_sha256": "ce5e0a58269611ac349cbf3bc754a671f9d83005962e4772cc045caca07bc4b8",
+      "bytes": 2541,
+      "delta": "verbatim"
+    },
+    "plugin/subagent-progress-checker.ts": {
+      "upstream_path": "packages/cli/src/plugin/subagent-progress-checker.ts",
+      "upstream_sha256": "c0df059bde134893e40d81026be634444193f0d8c4dc285d88e7b5c812803ead",
+      "local_sha256": "c0df059bde134893e40d81026be634444193f0d8c4dc285d88e7b5c812803ead",
+      "bytes": 6602,
+      "delta": "verbatim"
+    },
+    "session/auto-dream.ts": {
+      "upstream_path": "packages/cli/src/session/auto-dream.ts",
+      "upstream_sha256": "d60ecc97ea89741343bd93580e56069f4137570aaea35dfc24696d3e332e6c64",
+      "local_sha256": "d60ecc97ea89741343bd93580e56069f4137570aaea35dfc24696d3e332e6c64",
+      "bytes": 5186,
+      "delta": "verbatim"
+    },
+    "session/budgeted-read.ts": {
+      "upstream_path": "packages/cli/src/session/budgeted-read.ts",
+      "upstream_sha256": "fbcc66bcbfe2755dfdab1ea1a87f8f7f5a75a53cd5ef736925b35a7e53196f30",
+      "local_sha256": "fbcc66bcbfe2755dfdab1ea1a87f8f7f5a75a53cd5ef736925b35a7e53196f30",
+      "bytes": 4070,
+      "delta": "verbatim"
+    },
+    "session/checkpoint-align.ts": {
+      "upstream_path": "packages/cli/src/session/checkpoint-align.ts",
+      "upstream_sha256": "ae945a5a8960cd22ca61635cfe0f44dd475d97174749fb1fb55692584293d9ab",
+      "local_sha256": "ae945a5a8960cd22ca61635cfe0f44dd475d97174749fb1fb55692584293d9ab",
+      "bytes": 1228,
+      "delta": "verbatim"
+    },
+    "session/checkpoint-context.ts": {
+      "upstream_path": "packages/cli/src/session/checkpoint-context.ts",
+      "upstream_sha256": "764c20b1b30c08f5baf2aa5b8c69ca3fc4ae88e90f50a0853542ed383d1a1162",
+      "local_sha256": "764c20b1b30c08f5baf2aa5b8c69ca3fc4ae88e90f50a0853542ed383d1a1162",
+      "bytes": 996,
+      "delta": "verbatim"
+    },
+    "session/checkpoint-paths.ts": {
+      "upstream_path": "packages/cli/src/session/checkpoint-paths.ts",
+      "upstream_sha256": "c17c3c909b81de323e58fd712497ed422e852f323420cc15020433d6a63aa9da",
+      "local_sha256": "c17c3c909b81de323e58fd712497ed422e852f323420cc15020433d6a63aa9da",
+      "bytes": 3287,
+      "delta": "verbatim"
+    },
+    "session/checkpoint-progress-reconcile.ts": {
+      "upstream_path": "packages/cli/src/session/checkpoint-progress-reconcile.ts",
+      "upstream_sha256": "d168c26be3984df112f49a147ccf29de645825275a5f363f3c99ee2e8418a9c2",
+      "local_sha256": "d168c26be3984df112f49a147ccf29de645825275a5f363f3c99ee2e8418a9c2",
+      "bytes": 4125,
+      "delta": "verbatim"
+    },
+    "session/checkpoint-retry.ts": {
+      "upstream_path": "packages/cli/src/session/checkpoint-retry.ts",
+      "upstream_sha256": "7b4bb1c046e4b815b8cc2b864b13945fb9c6e1a4eef392a7438bf5dd33ba3e70",
+      "local_sha256": "7b4bb1c046e4b815b8cc2b864b13945fb9c6e1a4eef392a7438bf5dd33ba3e70",
+      "bytes": 7065,
+      "delta": "verbatim"
+    },
+    "session/checkpoint-templates.ts": {
+      "upstream_path": "packages/cli/src/session/checkpoint-templates.ts",
+      "upstream_sha256": "6395c61fd1ee7583a293be1fe094c86b52c658308a6a98c2a385590f40b2be14",
+      "local_sha256": "6395c61fd1ee7583a293be1fe094c86b52c658308a6a98c2a385590f40b2be14",
+      "bytes": 4390,
+      "delta": "verbatim"
+    },
+    "session/checkpoint-validator.ts": {
+      "upstream_path": "packages/cli/src/session/checkpoint-validator.ts",
+      "upstream_sha256": "adb3582f96ef9a4ef7e536db58f95ce1aa2fe9bd18cf92b59abe9217f5b2e644",
+      "local_sha256": "adb3582f96ef9a4ef7e536db58f95ce1aa2fe9bd18cf92b59abe9217f5b2e644",
+      "bytes": 8174,
+      "delta": "verbatim"
+    },
+    "session/checkpoint.ts": {
+      "upstream_path": "packages/cli/src/session/checkpoint.ts",
+      "upstream_sha256": "d1ffe9427dec2e52f09bf2e91bb03267b454c715e1e2c4af8e5393658e7d2f64",
+      "local_sha256": "d1ffe9427dec2e52f09bf2e91bb03267b454c715e1e2c4af8e5393658e7d2f64",
+      "bytes": 87581,
+      "delta": "verbatim"
+    },
+    "session/prune.ts": {
+      "upstream_path": "packages/cli/src/session/prune.ts",
+      "upstream_sha256": "0bf01923e546a29be078c1b724380e5d1165b62097bd538a16583a155477fecb",
+      "local_sha256": "0bf01923e546a29be078c1b724380e5d1165b62097bd538a16583a155477fecb",
+      "bytes": 17432,
+      "delta": "verbatim"
+    },
+    "session/trajectory.ts": {
+      "upstream_path": "packages/cli/src/session/trajectory.ts",
+      "upstream_sha256": "b11ba22cc8d8724cbe5c195a43b4acccf844d289bbda7f87948890d13912cc43",
+      "local_sha256": "b11ba22cc8d8724cbe5c195a43b4acccf844d289bbda7f87948890d13912cc43",
+      "bytes": 4356,
+      "delta": "verbatim"
+    },
+    "tool/actor.checkpoint.txt": {
+      "upstream_path": "packages/cli/src/tool/actor.checkpoint.txt",
+      "upstream_sha256": "cde28fdce74c05a922845508154f1c08da8391642e50b67622eb54e940d90adb",
+      "local_sha256": "cde28fdce74c05a922845508154f1c08da8391642e50b67622eb54e940d90adb",
+      "bytes": 280,
+      "delta": "verbatim"
+    },
+    "tool/checkpoint-description.ts": {
+      "upstream_path": "packages/cli/src/tool/checkpoint-description.ts",
+      "upstream_sha256": "ba4273783c6fddd2fbacc98635c1600b4e12425436dedd4fc272d553e8616a09",
+      "local_sha256": "ba4273783c6fddd2fbacc98635c1600b4e12425436dedd4fc272d553e8616a09",
+      "bytes": 345,
+      "delta": "verbatim"
+    },
+    "tool/history.ts": {
+      "upstream_path": "packages/cli/src/tool/history.ts",
+      "upstream_sha256": "0073af1bf40db08cd00dd53a5f1ad1f2fcfc0446e03da3243265929de3c6299b",
+      "local_sha256": "0073af1bf40db08cd00dd53a5f1ad1f2fcfc0446e03da3243265929de3c6299b",
+      "bytes": 9444,
+      "delta": "verbatim"
+    },
+    "tool/history.txt": {
+      "upstream_path": "packages/cli/src/tool/history.txt",
+      "upstream_sha256": "3e6f443f1db4f0840b53a87dfe9371c025408161f3efce1f5680c3fb8f746906",
+      "local_sha256": "3e6f443f1db4f0840b53a87dfe9371c025408161f3efce1f5680c3fb8f746906",
+      "bytes": 1759,
+      "delta": "verbatim"
+    },
+    "tool/memory-path-guard.ts": {
+      "upstream_path": "packages/cli/src/tool/memory-path-guard.ts",
+      "upstream_sha256": "0659f0691dd7206adfa4873866cf22b1dde5459281268557b6994ecea64a72c5",
+      "local_sha256": "0659f0691dd7206adfa4873866cf22b1dde5459281268557b6994ecea64a72c5",
+      "bytes": 10940,
+      "delta": "verbatim"
+    },
+    "tool/memory.checkpoint.txt": {
+      "upstream_path": "packages/cli/src/tool/memory.checkpoint.txt",
+      "upstream_sha256": "995fbf43378d53b1a94b699354780df53a89fb6abaa8a3df8157ad054dccca4d",
+      "local_sha256": "995fbf43378d53b1a94b699354780df53a89fb6abaa8a3df8157ad054dccca4d",
+      "bytes": 113,
+      "delta": "verbatim"
+    },
+    "tool/memory.ts": {
+      "upstream_path": "packages/cli/src/tool/memory.ts",
+      "upstream_sha256": "e2aa8990bec8e70ca8321aa5dec48d3aa6a73e6702595449e505f5930598eff2",
+      "local_sha256": "e2aa8990bec8e70ca8321aa5dec48d3aa6a73e6702595449e505f5930598eff2",
+      "bytes": 3844,
+      "delta": "verbatim"
+    },
+    "tool/memory.txt": {
+      "upstream_path": "packages/cli/src/tool/memory.txt",
+      "upstream_sha256": "e78c35ac4d8f8b69190d3ba13f415090931a4a22d18c8f456a075f44612dd404",
+      "local_sha256": "e78c35ac4d8f8b69190d3ba13f415090931a4a22d18c8f456a075f44612dd404",
+      "bytes": 3573,
+      "delta": "verbatim"
+    }
+  },
+  "pruned_opencode_only": [
+    "session/compaction.ts",
+    "agent/prompt/compaction.txt",
+    "history/migration.ts",
+    "history/migration-batch.ts",
+    "memory/migration.ts"
+  ]
+}
