@@ -170,9 +170,10 @@ export async function executeDreamSweep(input: {
 	let child = null;
 	try {
 		const dataDir = resolveMimoDataDir();
+		const dreamCwd = input.worktree && fs.existsSync(input.worktree) ? input.worktree : sessionDir;
 		child = await openNativeSubagentSession({
 			agentName: "epochseal-dream",
-			cwd: sessionDir,
+			cwd: dreamCwd,
 			allowedWriteRoots: [stateRoot, dataDir],
 			systemPromptText: getVerbatimSystemPrompt("epochseal-dream"),
 			modelRole: "task",
