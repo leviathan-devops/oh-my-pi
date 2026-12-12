@@ -5682,11 +5682,16 @@ export class InteractiveMode implements InteractiveModeContext {
 	 * Session-live only in v1 (no mode persistence across resume).
 	 */
 	async handleCodemodeModeCommand(
-		_initialPrompt?: string,
+		initialPrompt?: string,
 		_input?: Pick<SubmittedUserInput, "richText" | "images" | "imageLinks">,
 	): Promise<boolean> {
+		const arg = (initialPrompt ?? "").trim().toLowerCase();
+		if (arg === "off") {
+			if (this.codemodeModeEnabled) await this.#exitCodemode();
+			return false;
+		}
 		if (this.codemodeModeEnabled) {
-			await this.#exitCodemode();
+			if (arg !== "on") await this.#exitCodemode();
 			return false;
 		}
 		if (this.vibeModeEnabled) {

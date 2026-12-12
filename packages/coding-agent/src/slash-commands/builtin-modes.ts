@@ -346,6 +346,8 @@ export const BUILTIN_MODE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 		name: "codemode",
 		icon: "computer",
 		description: "Toggle codemode (program-first: direct loop tools physically removed; all work via eval/psycho_run programs)",
+		inlineHint: "[on|off]",
+		allowArgs: true,
 		getTuiAutocompleteDescription: runtime => {
 			if (runtime.ctx.codemodeModeEnabled) return "Codemode: on";
 			if (runtime.ctx.vibeModeEnabled) return "Codemode: blocked by vibe mode";
