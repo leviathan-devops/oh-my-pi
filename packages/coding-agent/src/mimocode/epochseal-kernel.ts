@@ -44,8 +44,300 @@ import {
 
 export const WAKEUP_MAX_BYTES = 9_500;
 export const L1_HOT_FACT_CAP = 24;
-export const DEFAULT_PREFILTER_MIN_P = 0.62;
 export const DEFAULT_PREFILTER_BATCH_SIZE = 4;
+export const DEFAULT_MAX_DRAIN_BATCHES = 3;
+export const MIN_CALIBRATED_HOLDOUT_SEP = 0.25;
+export const MIN_CALIBRATED_HOLDOUT_ACC = 0.95;
+
+export const DELTA_WORTHINESS_PROMPT_TEMPLATE =
+	"Is delta [{i}] a durable engineering mutation, verification result, or runtime error diagnosis worth preserving across context compaction?";
+
+export const DELTA_WORTHINESS_CRITERIA = {
+	true: "a file/code/config edit or write, a test/typecheck/lint/audit/container pass or fail result, a git commit or push, or a concrete crash/Fatal Error/bug root-cause discovery",
+	false: "a routine read-only file view (read/cat), directory listing (ls/find), simple grep/search, git status/branch check, wc/pwd/date/which/echo ping, or routine heartbeat log tail",
+} as const;
+
+export const PIN_WORTHINESS_PROMPT_TEMPLATE =
+	"Is utterance [{i}] an explicit or implicit standing rule, hard ban, architectural constraint, scope hold, or workflow requirement that the user is instructing the agent to obey across future turns?";
+
+export const PIN_WORTHINESS_CRITERIA = {
+	true: "an explicit or implicit standing constraint, prohibition, hard ban, file/config protection rule, scope hold/deferral, model/tool restriction, or workflow requirement for the agent to follow",
+	false: "a casual observation or past-tense remark (even containing words like 'never' or 'always' such as 'I never saw that'), a factual question, a one-off read/status/diff lookup, or a conversational acknowledgement",
+} as const;
+
+export function computePromptSha256(template: string, criteria?: { true: string; false: string }): string {
+	const raw = criteria ? `${template}\nTRUE:${criteria.true}\nFALSE:${criteria.false}` : template;
+	return crypto.createHash("sha256").update(raw, "utf-8").digest("hex");
+}
+
+export function buildDeltaWorthinessQuestion(index: number): {
+	type: "noul";
+	instructions: string;
+	criteria: { true: string; false: string };
+} {
+	return {
+		type: "noul",
+		instructions: DELTA_WORTHINESS_PROMPT_TEMPLATE.replace("{i}", String(index)),
+		criteria: { ...DELTA_WORTHINESS_CRITERIA },
+	};
+}
+
+export function buildPinWorthinessQuestion(index: number): {
+	type: "noul";
+	instructions: string;
+	criteria: { true: string; false: string };
+} {
+	return {
+		type: "noul",
+		instructions: PIN_WORTHINESS_PROMPT_TEMPLATE.replace("{i}", String(index)),
+		criteria: { ...PIN_WORTHINESS_CRITERIA },
+	};
+}
+
+export interface CalibratedGateMetrics {
+	prompt_sha256: string;
+	train_n_pos: number;
+	train_n_neg: number;
+	holdout_n_pos: number;
+	holdout_n_neg: number;
+	train_min_pos: number;
+	train_max_neg: number;
+	train_sep: number;
+	holdout_min_pos: number;
+	holdout_max_neg: number;
+	holdout_sep: number;
+	train_accuracy: number;
+	holdout_accuracy: number;
+	actThreshold: number;
+	armed: boolean;
+}
+
+export interface MimocodeCalibrationArtifact {
+	schema: "OmpMimocodeCalibration.v1";
+	status: "CALIBRATED_LIVE";
+	model: string;
+	calibrated_at: string;
+	gates: {
+		delta_worthiness: CalibratedGateMetrics;
+		pin_worthiness: CalibratedGateMetrics;
+	};
+}
+
+let cachedCalibrationPath = "";
+let cachedCalibrationMtimeMs = -1;
+let cachedCalibrationData: MimocodeCalibrationArtifact | null = null;
+
+export function resolveCalibrationPath(): string {
+	const envPath = process.env.OMP_MIMOCODE_CALIBRATION_PATH?.trim();
+	if (envPath) return path.resolve(envPath);
+	return path.join(import.meta.dir, "calibration", "mimocode_calibration.json");
+}
+
+export function loadMimocodeCalibration(): {
+	ok: boolean;
+	code: "CALIBRATION_OK" | "MIMOCODE_CALIBRATION_MISSING" | "MIMOCODE_CALIBRATION_INVALID" | "MIMOCODE_CALIBRATION_DRIFT";
+	detail: string;
+	artifact?: MimocodeCalibrationArtifact;
+} {
+	const calPath = resolveCalibrationPath();
+	if (!fs.existsSync(calPath)) {
+		return {
+			ok: false,
+			code: "MIMOCODE_CALIBRATION_MISSING",
+			detail: `Calibration artifact not found at ${calPath}; run calibrate_mimocode_systemone.ts against live :8090`,
+		};
+	}
+	try {
+		const mtimeMs = fs.statSync(calPath).mtimeMs;
+		if (cachedCalibrationData && cachedCalibrationPath === calPath && cachedCalibrationMtimeMs === mtimeMs) {
+			return { ok: true, code: "CALIBRATION_OK", detail: calPath, artifact: cachedCalibrationData };
+		}
+		const raw = JSON.parse(fs.readFileSync(calPath, "utf-8")) as Partial<MimocodeCalibrationArtifact>;
+		if (raw.schema !== "OmpMimocodeCalibration.v1" || raw.status !== "CALIBRATED_LIVE" || !raw.gates) {
+			return {
+				ok: false,
+				code: "MIMOCODE_CALIBRATION_INVALID",
+				detail: `Invalid calibration schema/status in ${calPath}`,
+			};
+		}
+		const dg = raw.gates.delta_worthiness;
+		const pg = raw.gates.pin_worthiness;
+		if (!dg || !pg || !dg.armed || !pg.armed) {
+			return {
+				ok: false,
+				code: "MIMOCODE_CALIBRATION_INVALID",
+				detail: `Unarmed or incomplete gates in ${calPath}`,
+			};
+		}
+		const expectedDeltaSha = computePromptSha256(DELTA_WORTHINESS_PROMPT_TEMPLATE, DELTA_WORTHINESS_CRITERIA);
+		const expectedPinSha = computePromptSha256(PIN_WORTHINESS_PROMPT_TEMPLATE, PIN_WORTHINESS_CRITERIA);
+		if (dg.prompt_sha256 !== expectedDeltaSha || pg.prompt_sha256 !== expectedPinSha) {
+			return {
+				ok: false,
+				code: "MIMOCODE_CALIBRATION_DRIFT",
+				detail: `Prompt SHA mismatch in ${calPath}; re-run calibrate_mimocode_systemone.ts`,
+			};
+		}
+		if (
+			!Number.isFinite(dg.actThreshold) ||
+			!Number.isFinite(pg.actThreshold) ||
+			dg.train_sep < 0.15 ||
+			pg.train_sep < 0.15 ||
+			dg.holdout_sep < MIN_CALIBRATED_HOLDOUT_SEP ||
+			pg.holdout_sep < MIN_CALIBRATED_HOLDOUT_SEP ||
+			dg.train_accuracy < MIN_CALIBRATED_HOLDOUT_ACC ||
+			pg.train_accuracy < MIN_CALIBRATED_HOLDOUT_ACC ||
+			dg.holdout_accuracy < MIN_CALIBRATED_HOLDOUT_ACC ||
+			pg.holdout_accuracy < MIN_CALIBRATED_HOLDOUT_ACC
+		) {
+			return {
+				ok: false,
+				code: "MIMOCODE_CALIBRATION_INVALID",
+				detail: `Calibration quality bar failed (delta sep=${dg.holdout_sep} acc=${dg.holdout_accuracy}; pin sep=${pg.holdout_sep} acc=${pg.holdout_accuracy})`,
+			};
+		}
+		const valid = raw as MimocodeCalibrationArtifact;
+		cachedCalibrationPath = calPath;
+		cachedCalibrationMtimeMs = mtimeMs;
+		cachedCalibrationData = valid;
+		return { ok: true, code: "CALIBRATION_OK", detail: calPath, artifact: valid };
+	} catch (err) {
+		return {
+			ok: false,
+			code: "MIMOCODE_CALIBRATION_INVALID",
+			detail: `Failed parsing ${calPath}: ${err instanceof Error ? err.message : String(err)}`,
+		};
+	}
+}
+
+export function resetCalibrationCache(): void {
+	cachedCalibrationPath = "";
+	cachedCalibrationMtimeMs = -1;
+	cachedCalibrationData = null;
+}
+
+const SECRET_REDACTION_RE =
+	/\b(?:Bearer\s+[A-Za-z0-9._-]{12,}|sk-[A-Za-z0-9_-]{16,}|cfat_[A-Za-z0-9_-]{16,}|ghp_[A-Za-z0-9]{20,}|AIza[0-9A-Za-z_-]{20,})\b/g;
+
+function sanitizeDeltaSnippet(raw: string, maxChars: number): string {
+	return raw
+		.replace(/\x1b\[[0-9;?]*[A-Za-z]|\x1b\][^\x07]*\x07/g, "")
+		.replace(SECRET_REDACTION_RE, "[REDACTED]")
+		.replace(/\s+/g, " ")
+		.trim()
+		.slice(0, maxChars);
+}
+
+function extractTargetFromToolArgs(args: unknown): string {
+	if (!args || typeof args !== "object") return "";
+	const rec = args as Record<string, unknown>;
+	const primaryKeys = [
+		"path",
+		"file_path",
+		"filePath",
+		"Path",
+		"command",
+		"CommandLine",
+		"cmd",
+		"query",
+		"pattern",
+		"symbol",
+		"url",
+		"task_id",
+		"title",
+		"target",
+	];
+	for (const k of primaryKeys) {
+		const v = rec[k];
+		if (typeof v === "string" && v.trim()) {
+			return sanitizeDeltaSnippet(v, 140);
+		}
+	}
+	if (Array.isArray(rec.paths) && rec.paths.length > 0) {
+		return sanitizeDeltaSnippet(rec.paths.slice(0, 3).map(String).join(", "), 140);
+	}
+	if (Array.isArray(rec.edits) && rec.edits.length > 0) {
+		const first = rec.edits[0] as Record<string, unknown> | undefined;
+		if (first && typeof first.path === "string") {
+			return sanitizeDeltaSnippet(`${first.path} (+${rec.edits.length - 1} edits)`, 140);
+		}
+	}
+	return "";
+}
+
+function extractOutcomeFromToolResult(result: unknown): string {
+	if (result === null || result === undefined) return "";
+	let text = "";
+	if (typeof result === "string") {
+		text = result;
+	} else if (typeof result === "object") {
+		const rec = result as Record<string, unknown>;
+		if (Array.isArray(rec.content)) {
+			text = rec.content
+				.map(blk => (blk && typeof blk === "object" && typeof (blk as { text?: unknown }).text === "string" ? (blk as { text: string }).text : ""))
+				.filter(Boolean)
+				.join("\n");
+		} else if (typeof rec.output === "string") {
+			text = rec.output;
+		} else if (typeof rec.error === "string") {
+			text = rec.error;
+		} else if (typeof rec.message === "string") {
+			text = rec.message;
+		} else {
+			try {
+				text = JSON.stringify(rec);
+			} catch {
+				text = String(rec);
+			}
+		}
+	} else {
+		text = String(result);
+	}
+	if (!text.trim()) return "";
+	const lines = text
+		.split(/\r?\n/)
+		.map(l => sanitizeDeltaSnippet(l, 180))
+		.filter(Boolean);
+	if (lines.length === 0) return "";
+	// Prefer a diagnostic/verdict/pass/fail/error/commit line if present in the first 25 lines
+	const signalRe =
+		/\b(?:PASS|FAIL|ERROR|Fatal|Exception|PASSING|ZERO_REJECTIONS|VERIFIED|COMMIT|CREATED|UPDATED|REPLACED|FIXED|assertions|expect\(\)|type errors|EXIT=|HTTP\s+[45]\d\d)\b/i;
+	const hit = lines.slice(0, 25).find(l => signalRe.test(l));
+	const chosen = hit ?? (lines.length > 1 ? `${lines[0]} | ${lines[lines.length - 1]}` : lines[0]);
+	return sanitizeDeltaSnippet(chosen, 180);
+}
+
+/**
+ * Formats a real `tool_execution_start` + `tool_execution_end` event pair into a dense,
+ * secret-redacted semantic delta string (`<= 360` chars) so System One `:8090` can accurately
+ * separate durable engineering work from routine `ls`/`read`/`grep` chatter (closes F-B4).
+ */
+export function formatToolExecutionDelta(input: {
+	toolName: string;
+	args?: unknown;
+	result?: unknown;
+	isError?: boolean;
+	intent?: string;
+}): string {
+	const name = String(input.toolName || "tool").trim();
+	const status = input.isError ? "error" : "ok";
+	const target = extractTargetFromToolArgs(input.args);
+	const intent = input.intent ? sanitizeDeltaSnippet(input.intent, 80) : "";
+	const outcome = extractOutcomeFromToolResult(input.result);
+	const head = target ? `${name} ${target}` : intent ? `${name} (${intent})` : name;
+	const full = outcome ? `${head} [${status}] -> ${outcome}` : `${head} [${status}]`;
+	return sanitizeDeltaSnippet(full, 360);
+}
+
+export interface PinExtractionResult {
+	ok: boolean;
+	code: "SYSTEMONE_PIN_OK" | "NO_PIN_CANDIDATES" | "SYSTEMONE_UNAVAILABLE" | "MIMOCODE_CALIBRATION_ERROR";
+	detail: string;
+	inserted: number;
+	candidates: number;
+	scores: number[];
+	pinned: Array<{ pin_kind: string; sha8: string; text: string; p_score: number }>;
+}
 
 export interface DeltaStagingRow {
 	id: number;
@@ -61,7 +353,7 @@ export interface DeltaStagingRow {
 
 export interface PrefilterBatchResult {
 	ok: boolean;
-	code: "SYSTEMONE_PREFILTER_OK" | "SYSTEMONE_UNAVAILABLE" | "NO_PENDING_DELTAS";
+	code: "SYSTEMONE_PREFILTER_OK" | "SYSTEMONE_UNAVAILABLE" | "NO_PENDING_DELTAS" | "MIMOCODE_CALIBRATION_ERROR";
 	detail: string;
 	kept: DeltaStagingRow[];
 	dropped: DeltaStagingRow[];
@@ -128,6 +420,7 @@ export function openContinuityDb(stateRoot?: string): BunSqlite {
 			pin_kind TEXT NOT NULL,
 			sha8 TEXT NOT NULL,
 			text TEXT NOT NULL,
+			p_score REAL,
 			active INTEGER NOT NULL DEFAULT 1,
 			created_at INTEGER NOT NULL,
 			UNIQUE(session_id, sha8)
@@ -161,6 +454,11 @@ export function openContinuityDb(stateRoot?: string): BunSqlite {
 			updated_at INTEGER NOT NULL
 		);
 	`);
+	// Additive schema migration for existing continuity DBs lacking `active_pins.p_score`
+	const pinCols = sqlite.prepare("PRAGMA table_info(active_pins)").all() as Array<{ name: string }>;
+	if (!pinCols.some(c => c.name === "p_score")) {
+		sqlite.exec("ALTER TABLE active_pins ADD COLUMN p_score REAL;");
+	}
 	cachedContinuityPath = targetPath;
 	cachedContinuityDb = sqlite;
 	return sqlite;
@@ -233,46 +531,177 @@ export function listPendingDeltas(stateRoot: string, sessionId: string, limit = 
 		.all(sessionId, limit) as DeltaStagingRow[];
 }
 
-export function extractAndStorePinsFromPrompt(input: {
+// Stage-1 high-recall LASME cue bank (lexical pre-filter ONLY — NEVER pins on its own;
+// every candidate sentence is judged semantically by calibrated System One `:8090` `imajev-4b`).
+const PIN_CANDIDATE_LEXICON_RE =
+	/\b(?:never|do\s+not|don't|must|ban|banned|forbid|forbidden|prohibit|keep|make\s+sure|stay|stays|strictly|out\s+of|preserve|hold\s+off|defer|leave|avoid|exclude|pin|pinned|treat|refuse|every|always|only|untouched|immutable|intact|locked|without|stop|no\s+[a-z]|limit|cap|minimum|mandatory|required|require)\b/i;
+
+const PIN_HARDBAN_KIND_RE =
+	/\b(?:never|do\s+not|don't|must\s+not|ban|banned|forbid|forbidden|prohibit|refuse|stop|out\s+of|avoid|exclude|no\s+(?:claude|regex|headless|mocks?|shortcuts?))\b/i;
+
+/**
+ * 2-stage LASME + calibrated live System One (`:8090` `imajev-4b`) semantic pin classifier.
+ *   Stage 1 (0ms lexical candidate bank): high-recall filter capturing explicit AND implicit constraints.
+ *   Stage 2 (batched live `:8090` `noul` with calibrated `pin_worthiness.actThreshold`): separates
+ *   real operator directives/hard-bans from casual remarks ("I never saw that error before") and
+ *   questions. Fails LOUD with `SYSTEMONE_UNAVAILABLE` on outage — ZERO silent regex fallback!
+ */
+export async function extractAndStorePinsFromPrompt(input: {
 	stateRoot?: string;
 	sessionId: string;
 	promptText: string;
-}): number {
+	systemOneUrl?: string;
+	minP?: number;
+	timeoutMs?: number;
+}): Promise<PinExtractionResult> {
 	const text = input.promptText.trim();
-	if (!text) return 0;
-	const db = openContinuityDb(input.stateRoot);
-	const matches: Array<{ kind: string; excerpt: string }> = [];
-	// Split on newlines or sentence punctuation followed by whitespace (preserves filenames like models.yml)
+	if (!text) {
+		return { ok: true, code: "NO_PIN_CANDIDATES", detail: "empty prompt", inserted: 0, candidates: 0, scores: [], pinned: [] };
+	}
+
 	const sentences = text
 		.split(/\n+|(?<=[!?])\s+|(?<=\.)\s+/)
 		.map(s => s.replace(/\s+/g, " ").trim())
 		.filter(s => s.length >= 16);
-	const patterns: Array<[string, RegExp]> = [
-		["boundary.hard-ban", /\b(?:NEVER|DO NOT|MUST NOT|HARD BAN|FORBIDDEN)\b/i],
-		["operator.directive", /\b(?:MUST ALWAYS|KEEP UNTOUCHED|IMMUTABLE|DO NOT MESS WITH)\b/i],
-	];
+
+	const candidates: string[] = [];
+	const seen = new Set<string>();
 	for (const sentence of sentences) {
-		for (const [kind, re] of patterns) {
-			if (re.test(sentence)) {
-				matches.push({ kind, excerpt: sentence.slice(0, 240) });
-				break;
+		if (PIN_CANDIDATE_LEXICON_RE.test(sentence)) {
+			const clean = sentence.slice(0, 260);
+			if (!seen.has(clean)) {
+				seen.add(clean);
+				candidates.push(clean);
 			}
 		}
-		if (matches.length >= 6) break;
+		if (candidates.length >= 8) break;
 	}
+
+	if (candidates.length === 0) {
+		return { ok: true, code: "NO_PIN_CANDIDATES", detail: "0 lexical constraint candidates", inserted: 0, candidates: 0, scores: [], pinned: [] };
+	}
+
+	let minP = input.minP;
+	if (minP === undefined) {
+		const cal = loadMimocodeCalibration();
+		if (!cal.ok || !cal.artifact) {
+			return {
+				ok: false,
+				code: "MIMOCODE_CALIBRATION_ERROR",
+				detail: `${cal.code}: ${cal.detail}`,
+				inserted: 0,
+				candidates: candidates.length,
+				scores: [],
+				pinned: [],
+			};
+		}
+		minP = cal.artifact.gates.pin_worthiness.actThreshold;
+	}
+
+	const endpoint = resolveSystemOneEndpoint(input.systemOneUrl);
+	const timeoutMs =
+		input.timeoutMs ??
+		(Number.isFinite(Number(process.env.OMP_SYSTEMONE_TIMEOUT_MS))
+			? Number(process.env.OMP_SYSTEMONE_TIMEOUT_MS)
+			: 4000);
+
+	const allScores: number[] = [];
+	const pinned: Array<{ pin_kind: string; sha8: string; text: string; p_score: number }> = [];
+	const db = openContinuityDb(input.stateRoot);
 	let inserted = 0;
 	const now = Date.now();
-	for (const item of matches) {
-		const sha8 = crypto.createHash("sha256").update(item.excerpt).digest("hex").slice(0, 8);
-		const info = db
-			.prepare(
-				`INSERT OR IGNORE INTO active_pins (session_id, pin_kind, sha8, text, active, created_at)
-				 VALUES (?, ?, ?, ?, 1, ?)`,
-			)
-			.run(input.sessionId, item.kind, sha8, item.excerpt, now);
-		if (info.changes > 0) inserted++;
+
+	for (let offset = 0; offset < candidates.length; offset += DEFAULT_PREFILTER_BATCH_SIZE) {
+		const batch = candidates.slice(offset, offset + DEFAULT_PREFILTER_BATCH_SIZE);
+		const stateText = batch.map((s, i) => `[${i}] ${s}`).join("\n");
+		const qids: string[] = [];
+		const questions: Record<string, ReturnType<typeof buildPinWorthinessQuestion>> = {};
+		for (let i = 0; i < batch.length; i++) {
+			const qid = `p${i}`;
+			qids.push(qid);
+			questions[qid] = buildPinWorthinessQuestion(i);
+		}
+
+		const ctrl = new AbortController();
+		const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+		try {
+			const resp = await fetch(endpoint, {
+				method: "POST",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({
+					model: process.env.OMP_SYSTEMONE_MODEL || process.env.PARAGON_SYSTEMONE_MODEL || "imajev-4b",
+					state: stateText.slice(0, 8000),
+					questions,
+				}),
+				signal: ctrl.signal,
+			});
+			if (!resp.ok) {
+				return {
+					ok: false,
+					code: "SYSTEMONE_UNAVAILABLE",
+					detail: `HTTP ${resp.status} from ${endpoint}`,
+					inserted,
+					candidates: candidates.length,
+					scores: allScores,
+					pinned,
+				};
+			}
+			const json = (await resp.json()) as Record<string, unknown>;
+			const batchScores = parseSystemOneBatchResponse(json, qids);
+			if (!batchScores) {
+				return {
+					ok: false,
+					code: "SYSTEMONE_UNAVAILABLE",
+					detail: `MALFORMED_SYSTEMONE_JSON: ${JSON.stringify(json).slice(0, 180)}`,
+					inserted,
+					candidates: candidates.length,
+					scores: allScores,
+					pinned,
+				};
+			}
+
+			for (let i = 0; i < batch.length; i++) {
+				const score = batchScores[i] ?? 0;
+				allScores.push(score);
+				if (score >= minP) {
+					const excerpt = batch[i].slice(0, 240);
+					const kind = PIN_HARDBAN_KIND_RE.test(excerpt) ? "boundary.hard-ban" : "operator.directive";
+					const sha8 = crypto.createHash("sha256").update(excerpt).digest("hex").slice(0, 8);
+					const info = db
+						.prepare(
+							`INSERT OR IGNORE INTO active_pins (session_id, pin_kind, sha8, text, p_score, active, created_at)
+							 VALUES (?, ?, ?, ?, ?, 1, ?)`,
+						)
+						.run(input.sessionId, kind, sha8, excerpt, score, now);
+					if (info.changes > 0) inserted++;
+					pinned.push({ pin_kind: kind, sha8, text: excerpt, p_score: score });
+				}
+			}
+		} catch (err) {
+			const msg = err instanceof Error ? err.message : String(err);
+			return {
+				ok: false,
+				code: "SYSTEMONE_UNAVAILABLE",
+				detail: `SYSTEMONE_CALL_FAILED (${endpoint}): ${msg}`,
+				inserted,
+				candidates: candidates.length,
+				scores: allScores,
+				pinned,
+			};
+		} finally {
+			clearTimeout(timer);
+		}
 	}
-	return inserted;
+
+	return {
+		ok: true,
+		code: "SYSTEMONE_PIN_OK",
+		detail: `candidates=${candidates.length} pinned=${pinned.length} inserted=${inserted} minP=${minP.toFixed(4)}`,
+		inserted,
+		candidates: candidates.length,
+		scores: allScores,
+		pinned,
+	};
 }
 
 export function listActivePins(
@@ -419,11 +848,25 @@ export async function prefilterDeltaBatchWithSystemOne(input: {
 		DEFAULT_PREFILTER_BATCH_SIZE,
 		Math.max(1, input.batchSize ?? DEFAULT_PREFILTER_BATCH_SIZE),
 	);
-	const minP =
-		input.minP ??
-		(Number.isFinite(Number(process.env.AGY_STAGE1_PREFILTER_MIN_P))
-			? Number(process.env.AGY_STAGE1_PREFILTER_MIN_P)
-			: DEFAULT_PREFILTER_MIN_P);
+	let minP: number;
+	if (input.minP !== undefined) {
+		minP = input.minP;
+	} else if (process.env.AGY_STAGE1_PREFILTER_MIN_P && Number.isFinite(Number(process.env.AGY_STAGE1_PREFILTER_MIN_P))) {
+		minP = Number(process.env.AGY_STAGE1_PREFILTER_MIN_P);
+	} else {
+		const cal = loadMimocodeCalibration();
+		if (!cal.ok || !cal.artifact) {
+			return {
+				ok: false,
+				code: "MIMOCODE_CALIBRATION_ERROR",
+				detail: `${cal.code}: ${cal.detail}`,
+				kept: [],
+				dropped: [],
+				scores: [],
+			};
+		}
+		minP = cal.artifact.gates.delta_worthiness.actThreshold;
+	}
 	const timeoutMs =
 		input.timeoutMs ??
 		(Number.isFinite(Number(process.env.OMP_SYSTEMONE_TIMEOUT_MS))
@@ -447,14 +890,11 @@ export async function prefilterDeltaBatchWithSystemOne(input: {
 	const endpoint = resolveSystemOneEndpoint(input.systemOneUrl);
 	const stateText = rows.map((r, i) => `[${i}] (${r.kind}) ${r.payload.slice(0, 420)}`).join("\n");
 	const qids: string[] = [];
-	const questions: Record<string, { type: "noul"; instructions: string }> = {};
+	const questions: Record<string, ReturnType<typeof buildDeltaWorthinessQuestion>> = {};
 	for (let i = 0; i < rows.length; i++) {
 		const qid = `d${i}`;
 		qids.push(qid);
-		questions[qid] = {
-			type: "noul",
-			instructions: `Is delta [${i}] a durable engineering decision, bug root-cause, verified file/config change, constraint, or milestone worth preserving across context compaction (as opposed to transient chatter or noisy directory listings)?`,
-		};
+		questions[qid] = buildDeltaWorthinessQuestion(i);
 	}
 
 	const ctrl = new AbortController();
@@ -541,6 +981,67 @@ export async function prefilterDeltaBatchWithSystemOne(input: {
 	} finally {
 		clearTimeout(timer);
 	}
+}
+
+/**
+ * Drains up to `maxBatches` (default 3 -> 12 deltas) of unscored `delta_staging_ring` rows
+ * through `prefilterDeltaBatchWithSystemOne` so multi-tool turns never strand rows unscored.
+ */
+export async function drainPendingDeltasWithSystemOne(input: {
+	stateRoot: string;
+	sessionId: string;
+	systemOneUrl?: string;
+	minP?: number;
+	batchSize?: number;
+	maxBatches?: number;
+	timeoutMs?: number;
+}): Promise<PrefilterBatchResult> {
+	const maxBatches = Math.max(1, input.maxBatches ?? DEFAULT_MAX_DRAIN_BATCHES);
+	const allKept: DeltaStagingRow[] = [];
+	const allDropped: DeltaStagingRow[] = [];
+	const allScores: number[] = [];
+	let last: PrefilterBatchResult = {
+		ok: true,
+		code: "NO_PENDING_DELTAS",
+		detail: "0 unscored deltas",
+		kept: [],
+		dropped: [],
+		scores: [],
+	};
+	for (let b = 0; b < maxBatches; b++) {
+		const res = await prefilterDeltaBatchWithSystemOne({
+			stateRoot: input.stateRoot,
+			sessionId: input.sessionId,
+			systemOneUrl: input.systemOneUrl,
+			minP: input.minP,
+			batchSize: input.batchSize,
+			timeoutMs: input.timeoutMs,
+		});
+		last = res;
+		if (!res.ok) {
+			return {
+				ok: false,
+				code: res.code,
+				detail: res.detail,
+				kept: allKept,
+				dropped: allDropped,
+				scores: allScores,
+			};
+		}
+		if (res.code === "NO_PENDING_DELTAS") break;
+		allKept.push(...res.kept);
+		allDropped.push(...res.dropped);
+		allScores.push(...res.scores);
+	}
+	if (allScores.length === 0) return last;
+	return {
+		ok: true,
+		code: "SYSTEMONE_PREFILTER_OK",
+		detail: `scored=${allScores.length} kept=${allKept.length} dropped=${allDropped.length}`,
+		kept: allKept,
+		dropped: allDropped,
+		scores: allScores,
+	};
 }
 
 /**

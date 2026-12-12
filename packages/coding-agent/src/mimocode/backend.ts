@@ -17,13 +17,15 @@ import {
 	appendDeltaToRing,
 	buildWaterFillingWakeupBundle,
 	clearPendingPostCompactionWakeup,
+	drainPendingDeltasWithSystemOne,
 	extractAndStorePinsFromPrompt,
+	formatToolExecutionDelta,
 	hasPendingPostCompactionWakeup,
 	listActivePins,
 	listPendingDeltas,
+	loadMimocodeCalibration,
 	markPendingPostCompactionWakeup,
 	openContinuityDb,
-	prefilterDeltaBatchWithSystemOne,
 	runAwaitedPreCompactionSeal,
 } from "./epochseal-kernel";
 import { registerOmpNativeSessionRunner } from "./omp-shim/actor-spawn";
@@ -126,13 +128,37 @@ export const mimocodeBackend: MemoryBackend = {
 				lastTdaiStatus: "PENDING",
 			};
 
+			const inFlightToolArgs = new Map<string, { args: unknown; intent?: string }>();
+			const MAX_IN_FLIGHT_TOOLS = 128;
+
 			const unsubscribe = session.subscribe(event => {
 				const sid = session.sessionId || session.sessionManager.getSessionId();
 				resources.sessionId = sid;
 
+				if (event.type === "tool_execution_start") {
+					const callId = String(event.toolCallId || "");
+					if (callId) {
+						if (inFlightToolArgs.size >= MAX_IN_FLIGHT_TOOLS) {
+							const oldest = inFlightToolArgs.keys().next().value;
+							if (oldest !== undefined) inFlightToolArgs.delete(oldest);
+						}
+						inFlightToolArgs.set(callId, { args: event.args, intent: event.intent });
+					}
+					return;
+				}
+
 				if (event.type === "tool_execution_end") {
-					// Fast local WAL delta append (<10ms, 0 HTTP) + incremental transcript sync
-					const summary = `${event.toolName}(${event.isError ? "error" : "ok"})`;
+					// Fast local WAL enriched delta append (<10ms, 0 HTTP) + incremental transcript sync (closes F-B4)
+					const callId = String(event.toolCallId || "");
+					const started = callId ? inFlightToolArgs.get(callId) : undefined;
+					if (callId) inFlightToolArgs.delete(callId);
+					const summary = formatToolExecutionDelta({
+						toolName: event.toolName,
+						args: started?.args,
+						intent: started?.intent,
+						result: event.result,
+						isError: event.isError,
+					});
 					appendDeltaToRing({
 						stateRoot: resources.stateRoot,
 						sessionId: sid,
@@ -152,10 +178,10 @@ export const mimocodeBackend: MemoryBackend = {
 				}
 
 				if (event.type === "agent_end") {
-					// Non-blocking 70/30 :8090 micro-batch prefilter; trigger background writer if kept >= 6
+					// Non-blocking calibrated 70/30 :8090 multi-batch prefilter; trigger background writer if kept >= 6
 					void (async () => {
 						try {
-							const pf = await prefilterDeltaBatchWithSystemOne({
+							const pf = await drainPendingDeltasWithSystemOne({
 								stateRoot: resources.stateRoot,
 								sessionId: sid,
 							});
@@ -241,7 +267,13 @@ export const mimocodeBackend: MemoryBackend = {
 		const cwd = session.sessionManager.getCwd();
 		const projectSlug = resources?.projectSlug || deriveMimocodeProjectSlug(cwd);
 
-		extractAndStorePinsFromPrompt({ stateRoot, sessionId: sid, promptText });
+		const pinRes = await extractAndStorePinsFromPrompt({ stateRoot, sessionId: sid, promptText });
+		if (!pinRes.ok) {
+			logger.warn("MiMo-Code System One pin classifier unavailable", {
+				code: pinRes.code,
+				detail: pinRes.detail,
+			});
+		}
 
 		const wakeupPending = resources?.pendingWakeupSessionId === sid || hasPendingPostCompactionWakeup(stateRoot, sid);
 		if (!wakeupPending) {
@@ -481,13 +513,19 @@ export const mimocodeBackend: MemoryBackend = {
 	async diagnose(_agentDir, cwd, session): Promise<string> {
 		const stateRoot = resolveMimocodeStateRoot();
 		const prov = verifyProvenanceShas();
+		const cal = loadMimocodeCalibration();
 		const resources = session ? (session as MimocodeAgentSession)[kMimocodeSessionResources] : undefined;
 		const cadence = await evaluateMaintenanceCadence(stateRoot);
+		const calSummary =
+			cal.ok && cal.artifact
+				? `CALIBRATED_LIVE (deltaMinP=${cal.artifact.gates.delta_worthiness.actThreshold.toFixed(4)} sep=${cal.artifact.gates.delta_worthiness.holdout_sep.toFixed(4)}; pinMinP=${cal.artifact.gates.pin_worthiness.actThreshold.toFixed(4)} sep=${cal.artifact.gates.pin_worthiness.holdout_sep.toFixed(4)})`
+				: `${cal.code}: ${cal.detail}`;
 		return [
 			"# MiMo-Code Memory Diagnostics",
 			"",
 			`- State Root: \`${stateRoot}\``,
 			`- Verbatim Upstream Provenance: ${prov.checked}/${prov.total} (${prov.ok ? "OK" : `MISMATCH: ${prov.mismatches.join(", ")}`})`,
+			`- System One (:8090) Calibration: ${calSummary}`,
 			`- Last System One Prefilter: ${resources?.lastPrefilterCode ?? "IDLE"}`,
 			`- Last TencentDB (:8420) Mirror: ${resources?.lastTdaiStatus ?? "PENDING"}`,
 			`- Auto-Dream (7d) Due: ${cadence.dreamDue}`,

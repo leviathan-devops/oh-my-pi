@@ -1,0 +1,42 @@
+{
+  "schema": "OmpMimocodeCalibration.v1",
+  "status": "CALIBRATED_LIVE",
+  "model": "imajev-4b",
+  "calibrated_at": "2026-12-12T09:36:30.442Z",
+  "gates": {
+    "delta_worthiness": {
+      "prompt_sha256": "e29d404f2dd4fea67b05c86666a5595b60893ca49ac03ee515ba3701f7cb5d80",
+      "train_n_pos": 10,
+      "train_n_neg": 10,
+      "holdout_n_pos": 10,
+      "holdout_n_neg": 10,
+      "train_min_pos": 0.8744,
+      "train_max_neg": 0.2803,
+      "train_sep": 0.5941,
+      "holdout_min_pos": 0.8969,
+      "holdout_max_neg": 0.2719,
+      "holdout_sep": 0.6249,
+      "train_accuracy": 1,
+      "holdout_accuracy": 1,
+      "actThreshold": 0.5773,
+      "armed": true
+    },
+    "pin_worthiness": {
+      "prompt_sha256": "9c887e856f2dec3be92d477aaca722983d333a22fccebf5c646118dca3066502",
+      "train_n_pos": 10,
+      "train_n_neg": 10,
+      "holdout_n_pos": 10,
+      "holdout_n_neg": 10,
+      "train_min_pos": 0.7653,
+      "train_max_neg": 0.1271,
+      "train_sep": 0.6381,
+      "holdout_min_pos": 0.7553,
+      "holdout_max_neg": 0.2572,
+      "holdout_sep": 0.498,
+      "train_accuracy": 1,
+      "holdout_accuracy": 1,
+      "actThreshold": 0.4462,
+      "armed": true
+    }
+  }
+}

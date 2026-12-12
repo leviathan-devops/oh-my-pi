@@ -8,11 +8,15 @@ import { executeDistillSweep, executeDreamSweep } from "../commands";
 import {
 	appendDeltaToRing,
 	buildWaterFillingWakeupBundle,
+	drainPendingDeltasWithSystemOne,
 	extractAndStorePinsFromPrompt,
+	formatToolExecutionDelta,
 	L1_HOT_FACT_CAP,
 	listActivePins,
+	loadMimocodeCalibration,
 	openContinuityDb,
 	prefilterDeltaBatchWithSystemOne,
+	resetCalibrationCache,
 	resetContinuityDbCache,
 	runAwaitedPreCompactionSeal,
 	upsertHotFactAndPrune,
@@ -538,11 +542,14 @@ describe("W3+W4 Adversarial-First & Native MiMo-Code Backend Suite", () => {
 			};
 		});
 
-		extractAndStorePinsFromPrompt({
+		const pinRes = await extractAndStorePinsFromPrompt({
 			stateRoot,
 			sessionId: sid,
 			promptText: "NEVER mutate models.yml under any circumstances.",
+			systemOneUrl: "http://127.0.0.1:8090",
 		});
+		expect(pinRes.ok).toBe(true);
+		expect(pinRes.inserted).toBe(1);
 
 		const seal = await runAwaitedPreCompactionSeal({
 			stateRoot,
@@ -995,6 +1002,207 @@ describe("W3+W4 Adversarial-First & Native MiMo-Code Backend Suite", () => {
 			resetContinuityDbCache();
 			if (prevRoot === undefined) delete process.env.OMP_MIMOCODE_ROOT;
 			else process.env.OMP_MIMOCODE_ROOT = prevRoot;
+		}
+	});
+
+	test("T13: Calibrated :8090 delta+pin gates, real tool_execution_start/end producer (F-B4), and zero-regex semantic pins (F-B5)", async () => {
+		const stateRoot = makeTempStateRoot("omp-mimo-cal-e2e-");
+		const prevRoot = process.env.OMP_MIMOCODE_ROOT;
+		const prevCal = process.env.OMP_MIMOCODE_CALIBRATION_PATH;
+		process.env.OMP_MIMOCODE_ROOT = stateRoot;
+		setMemoryRoot(stateRoot);
+		resetDatabaseCache();
+		resetContinuityDbCache();
+		resetCalibrationCache();
+		try {
+			// 1. Live calibration artifact loads and passes strict holdout quality + prompt SHA lock
+			const cal = loadMimocodeCalibration();
+			expect(cal.ok).toBe(true);
+			expect(cal.code).toBe("CALIBRATION_OK");
+			expect(cal.artifact!.gates.delta_worthiness.holdout_sep).toBeGreaterThanOrEqual(0.25);
+			expect(cal.artifact!.gates.delta_worthiness.holdout_accuracy).toBeGreaterThanOrEqual(0.95);
+			expect(cal.artifact!.gates.pin_worthiness.holdout_sep).toBeGreaterThanOrEqual(0.25);
+			expect(cal.artifact!.gates.pin_worthiness.holdout_accuracy).toBeGreaterThanOrEqual(0.95);
+
+			// Missing calibration path fails LOUD (zero silent magic-constant fallback)
+			process.env.OMP_MIMOCODE_CALIBRATION_PATH = path.join(stateRoot, "nonexistent-cal.json");
+			resetCalibrationCache();
+			const missingCal = loadMimocodeCalibration();
+			expect(missingCal.ok).toBe(false);
+			expect(missingCal.code).toBe("MIMOCODE_CALIBRATION_MISSING");
+			delete process.env.OMP_MIMOCODE_CALIBRATION_PATH;
+			resetCalibrationCache();
+
+			// 2. Drive REAL tool_execution_start -> tool_execution_end events through mimocodeBackend.start() subscriber (L8!)
+			const { mimocodeBackend } = await import("../backend");
+			const listeners: Array<(event: any) => void> = [];
+			const sid = "sess-real-producer-t13";
+			const fakeSession = {
+				sessionId: sid,
+				sessionManager: {
+					getCwd: () => stateRoot,
+					getSessionId: () => sid,
+					getSessionFile: () => undefined,
+				},
+				subscribe: (fn: (event: any) => void) => {
+					listeners.push(fn);
+					return () => {};
+				},
+			} as any;
+
+			mimocodeBackend.start({
+				session: fakeSession,
+				settings: Settings.isolated({ "memory.backend": "mimocode" }),
+				modelRegistry: { getAvailable: () => [] } as any,
+				agentDir: stateRoot,
+				taskDepth: 0,
+			});
+			expect(listeners.length).toBe(1);
+			const emit = listeners[0];
+
+			// Real durable edit + real test pass + noisy ls + noisy read
+			emit({
+				type: "tool_execution_start",
+				toolCallId: "tc-edit-1",
+				toolName: "edit",
+				args: { path: "packages/coding-agent/src/sdk.ts" },
+			});
+			emit({
+				type: "tool_execution_end",
+				toolCallId: "tc-edit-1",
+				toolName: "edit",
+				result: { content: [{ type: "text", text: "Updated sdk.ts:6900 to await startMemoryBackend() for mimocode" }] },
+				isError: false,
+			});
+
+			emit({
+				type: "tool_execution_start",
+				toolCallId: "tc-test-2",
+				toolName: "bash",
+				args: { command: "bun test packages/coding-agent/src/mimocode/tests/mimocode_adversarial_and_e2e.test.ts" },
+			});
+			emit({
+				type: "tool_execution_end",
+				toolCallId: "tc-test-2",
+				toolName: "bash",
+				result: { content: [{ type: "text", text: "12 pass, 0 fail, 150 expect() calls across 1 file" }] },
+				isError: false,
+			});
+
+			emit({
+				type: "tool_execution_start",
+				toolCallId: "tc-ls-3",
+				toolName: "bash",
+				args: { command: "ls -la /tmp" },
+			});
+			emit({
+				type: "tool_execution_end",
+				toolCallId: "tc-ls-3",
+				toolName: "bash",
+				result: { content: [{ type: "text", text: "total 48\ndrwxrwxrwt 14 root root" }] },
+				isError: false,
+			});
+
+			emit({
+				type: "tool_execution_start",
+				toolCallId: "tc-read-4",
+				toolName: "read",
+				args: { path: "/home/leviathan/omp-src/package.json" },
+			});
+			emit({
+				type: "tool_execution_end",
+				toolCallId: "tc-read-4",
+				toolName: "read",
+				result: { content: [{ type: "text", text: "Showing lines 1-80 of 80" }] },
+				isError: false,
+			});
+
+			// Verify payloads are enriched (NOT bare "edit(ok)" / "bash(ok)") and secrets redacted
+			const redacted = formatToolExecutionDelta({
+				toolName: "bash",
+				args: { command: "curl -H 'Authorization: Bearer cfat_1234567890abcdef12345' https://api.test" },
+				result: "HTTP 200 ok",
+				isError: false,
+			});
+			expect(redacted).not.toContain("cfat_1234567890abcdef12345");
+			expect(redacted).toContain("[REDACTED]");
+
+			const db = openContinuityDb(stateRoot);
+			const rawRows = db
+				.prepare("SELECT payload FROM delta_staging_ring WHERE session_id = ? ORDER BY seq ASC")
+				.all(sid) as Array<{ payload: string }>;
+			expect(rawRows.length).toBe(4);
+			expect(rawRows[0].payload).toContain("sdk.ts");
+			expect(rawRows[1].payload).toContain("bun test");
+
+			// Score via LIVE calibrated :8090 -> durable edit + test KEPT (2), noisy ls + read DROPPED (2)
+			const drain = await drainPendingDeltasWithSystemOne({
+				stateRoot,
+				sessionId: sid,
+				systemOneUrl: "http://127.0.0.1:8090",
+			});
+			expect(drain.ok).toBe(true);
+			expect(drain.code).toBe("SYSTEMONE_PREFILTER_OK");
+			expect(drain.kept.length).toBe(2);
+			expect(drain.dropped.length).toBe(2);
+			const hotCnt = (
+				db.prepare("SELECT COUNT(*) AS cnt FROM hot_fact_index WHERE session_id = ?").get(sid) as { cnt: number }
+			).cnt;
+			expect(hotCnt).toBe(2);
+
+			// 3. Semantic pin classifier against offline (loud fail, 0 regex fallback) + live :8090 (kills F-B5!)
+			const offPin = await extractAndStorePinsFromPrompt({
+				stateRoot,
+				sessionId: sid,
+				promptText: "NEVER mutate models.yml.",
+				systemOneUrl: "http://127.0.0.1:1",
+				timeoutMs: 1000,
+			});
+			expect(offPin.ok).toBe(false);
+			expect(offPin.code).toBe("SYSTEMONE_UNAVAILABLE");
+			expect(offPin.inserted).toBe(0);
+
+			// Casual remark containing "never" -> MUST NOT be pinned!
+			const fpRes = await extractAndStorePinsFromPrompt({
+				stateRoot,
+				sessionId: sid,
+				promptText: "I never saw that error before in my life, weird.",
+				systemOneUrl: "http://127.0.0.1:8090",
+			});
+			expect(fpRes.ok).toBe(true);
+			expect(fpRes.inserted).toBe(0);
+
+			// Implicit directives WITHOUT "NEVER"/"DO NOT" -> MUST be pinned!
+			const impRes = await extractAndStorePinsFromPrompt({
+				stateRoot,
+				sessionId: sid,
+				promptText:
+					"Make sure models.yml stays intact and untouched across every update. Keep all auth tokens strictly out of git commits going forward.",
+				systemOneUrl: "http://127.0.0.1:8090",
+			});
+			expect(impRes.ok).toBe(true);
+			expect(impRes.code).toBe("SYSTEMONE_PIN_OK");
+			expect(impRes.inserted).toBe(2);
+			expect(listActivePins(stateRoot, sid).length).toBe(2);
+
+			// Trivial chatter -> 0 lexical candidates (0 HTTP calls)
+			const noopRes = await extractAndStorePinsFromPrompt({
+				stateRoot,
+				sessionId: sid,
+				promptText: "ok sounds good let's proceed",
+				systemOneUrl: "http://127.0.0.1:1",
+			});
+			expect(noopRes.ok).toBe(true);
+			expect(noopRes.code).toBe("NO_PIN_CANDIDATES");
+		} finally {
+			setMemoryRoot(null);
+			resetDatabaseCache();
+			resetContinuityDbCache();
+			resetCalibrationCache();
+			if (prevRoot === undefined) delete process.env.OMP_MIMOCODE_ROOT;
+			else process.env.OMP_MIMOCODE_ROOT = prevRoot;
+			if (prevCal === undefined) delete process.env.OMP_MIMOCODE_CALIBRATION_PATH;
+			else process.env.OMP_MIMOCODE_CALIBRATION_PATH = prevCal;
 		}
 	});
 });

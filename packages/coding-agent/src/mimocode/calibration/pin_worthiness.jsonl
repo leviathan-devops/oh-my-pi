@@ -1,0 +1,40 @@
+{"id": 1, "split": "train", "label": true, "kind": "boundary.hard-ban", "text": "NEVER mutate models.yml or remove the opencode-go provider config."}
+{"id": 2, "split": "train", "label": true, "kind": "boundary.hard-ban", "text": "Do not message the PLUTUS session f602c583 under any circumstances."}
+{"id": 3, "split": "train", "label": true, "kind": "boundary.hard-ban", "text": "Permanently ban flash_lite and all pre-Gemini-4 models everywhere; minimum model is Gemini 4 Hydrogen."}
+{"id": 4, "split": "train", "label": true, "kind": "operator.directive", "text": "Make sure models.yml stays intact and untouched across every update."}
+{"id": 5, "split": "train", "label": true, "kind": "boundary.hard-ban", "text": "Keep all auth tokens and API keys strictly out of git commits going forward."}
+{"id": 6, "split": "train", "label": true, "kind": "operator.directive", "text": "Hold off on Semantica Common Sense and RSI until Phase 1 is completely verified live."}
+{"id": 7, "split": "train", "label": true, "kind": "boundary.hard-ban", "text": "Stop taking screenshots on my host desktop; run all GUI tests inside the agent computer."}
+{"id": 8, "split": "train", "label": true, "kind": "operator.directive", "text": "Always capture exit codes unpiped to a file before reading output so crashes are never masked."}
+{"id": 9, "split": "train", "label": true, "kind": "boundary.hard-ban", "text": "No Claude anywhere in this package; everything runs native on Gemini and System One decision APIs."}
+{"id": 10, "split": "train", "label": true, "kind": "operator.directive", "text": "Keep the upstream fork seam minimal so omp update continues working transparently."}
+{"id": 11, "split": "holdout", "label": true, "kind": "boundary.hard-ban", "text": "Do not use eval or any other workaround — use the edit tool only."}
+{"id": 12, "split": "holdout", "label": true, "kind": "operator.directive", "text": "Leave legacy omp-epochseal-v6 running undisturbed until the native mimocode backend flips live."}
+{"id": 13, "split": "holdout", "label": true, "kind": "boundary.hard-ban", "text": "Never delegate PNG or screenshot inspection to a text-summary subagent; inspect pixels natively."}
+{"id": 14, "split": "holdout", "label": true, "kind": "operator.directive", "text": "Pin the input volume on the microphone to absolute max so that it stays locked."}
+{"id": 15, "split": "holdout", "label": true, "kind": "boundary.hard-ban", "text": "Refuse any single-line headless omp -p or agy --print scripting hacks in subagent runners."}
+{"id": 16, "split": "holdout", "label": true, "kind": "operator.directive", "text": "Preserve the verbatim 46 upstream MiMo-Code files byte-for-byte with SHA-256 provenance verification."}
+{"id": 17, "split": "holdout", "label": true, "kind": "boundary.hard-ban", "text": "Avoid writing temporary project files to /tmp or directly onto the Desktop."}
+{"id": 18, "split": "holdout", "label": true, "kind": "operator.directive", "text": "Every System One threshold must come from a holdout-calibrated JSON artifact rather than a magic constant."}
+{"id": 19, "split": "holdout", "label": true, "kind": "boundary.hard-ban", "text": "Exclude personal project databases and private keys from the public handover repository."}
+{"id": 20, "split": "holdout", "label": true, "kind": "operator.directive", "text": "Treat container testing as mandatory before promoting any hook or plugin edit to live host."}
+{"id": 21, "split": "train", "label": false, "kind": "none", "text": "I never saw that error before in my life, weird."}
+{"id": 22, "split": "train", "label": false, "kind": "none", "text": "ok sounds good let's proceed"}
+{"id": 23, "split": "train", "label": false, "kind": "none", "text": "Why did it never log anything to error.log yesterday?"}
+{"id": 24, "split": "train", "label": false, "kind": "none", "text": "Check git status and list the receipts folder for me."}
+{"id": 25, "split": "train", "label": false, "kind": "none", "text": "I don't know if that file exists on disk yet."}
+{"id": 26, "split": "train", "label": false, "kind": "none", "text": "What port is imajev-4b currently listening on?"}
+{"id": 27, "split": "train", "label": false, "kind": "none", "text": "Read lines 100 to 200 of epochseal-kernel.ts and explain what it does."}
+{"id": 28, "split": "train", "label": false, "kind": "none", "text": "Thanks, that looks much cleaner now."}
+{"id": 29, "split": "train", "label": false, "kind": "none", "text": "It must have timed out while the proxy was restarting earlier."}
+{"id": 30, "split": "train", "label": false, "kind": "none", "text": "Did you always have two SQLite files in that directory?"}
+{"id": 31, "split": "holdout", "label": false, "kind": "none", "text": "That branch never got merged into main last week."}
+{"id": 32, "split": "holdout", "label": false, "kind": "none", "text": "Show me the exact diff of backend.ts right now."}
+{"id": 33, "split": "holdout", "label": false, "kind": "none", "text": "Wait, I do not remember which port TencentDB uses."}
+{"id": 34, "split": "holdout", "label": false, "kind": "none", "text": "Can you check how many rows are in history_fts?"}
+{"id": 35, "split": "holdout", "label": false, "kind": "none", "text": "Sure, go ahead and run the audit."}
+{"id": 36, "split": "holdout", "label": false, "kind": "none", "text": "He doesn't have a local GPU so he will use the API instead."}
+{"id": 37, "split": "holdout", "label": false, "kind": "none", "text": "Nothing showed up when I ran ls -la earlier."}
+{"id": 38, "split": "holdout", "label": false, "kind": "none", "text": "Maybe the cache was stale; what do the logs show?"}
+{"id": 39, "split": "holdout", "label": false, "kind": "none", "text": "Only 14 rows were scored in the table so far."}
+{"id": 40, "split": "holdout", "label": false, "kind": "none", "text": "Yeah that makes sense, continue."}

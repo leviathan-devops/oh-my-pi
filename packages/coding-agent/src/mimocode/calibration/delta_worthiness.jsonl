@@ -1,0 +1,40 @@
+{"id": 1, "split": "train", "label": true, "kind": "tool:edit", "payload": "edit packages/coding-agent/src/sdk.ts [ok] -> awaited startMemoryBackend() when memory.backend === 'mimocode' and autolearn.enabled=false"}
+{"id": 2, "split": "train", "label": true, "kind": "tool:edit", "payload": "edit extensions/tencentdb-memory/index.ts [ok] -> replaced nonexistent /v1/offload/store (HTTP 404) with POST /v3/conversation/add role=assistant <=7500c chunks"}
+{"id": 3, "split": "train", "label": true, "kind": "tool:bash", "payload": "bash bun test packages/coding-agent/src/mimocode/tests/mimocode_adversarial_and_e2e.test.ts [ok] -> 11 pass, 0 fail, 135 expect() calls across 1 file"}
+{"id": 4, "split": "train", "label": true, "kind": "tool:bash", "payload": "bash bun run --filter '@oh-my-pi/pi-coding-agent' check:types [ok] -> 0 type errors across 6236 files"}
+{"id": 5, "split": "train", "label": true, "kind": "tool:write", "payload": "write ~/.omp/agent/mcp.json [ok] -> consolidated 6 multi-brain MCP servers (tdai-memory, arsumbris, semantica-context, graphify, psychoscript, threads-manager); retired omnigraph"}
+{"id": 6, "split": "train", "label": true, "kind": "tool:bash", "payload": "bash timeout 20 omp [error] -> [Fatal Error] Failed to load pi_natives native addon for linux-x64: pi_natives.linux-x64.node missing"}
+{"id": 7, "split": "train", "label": true, "kind": "tool:edit", "payload": "edit packages/coding-agent/src/mimocode/commands.ts [ok] -> filtered /distill session count with WHERE parent_id IS NULL so child actor rows never inflate count"}
+{"id": 8, "split": "train", "label": true, "kind": "tool:bash", "payload": "bash git commit -m 'fix(mimocode): persist post-compaction wakeup in sqlite' [ok] -> [agi-main 51a2ed0930] 5 files changed, 137 insertions(+), 8 deletions(-)"}
+{"id": 9, "split": "train", "label": true, "kind": "tool:bash", "payload": "bash python3 theatricality_gate.py --harness omp --strict-swallows [ok] -> ZERO_REJECTIONS_DETECTED (92/92 live, 46/46 provenance, Key-2 ZERO_CONTRADICTIONS)"}
+{"id": 10, "split": "train", "label": true, "kind": "tool:write", "payload": "write packages/coding-agent/src/mimocode/omp-shim/path-guard.ts [ok] -> implemented realpathSync ancestor symlink guard and createScopedSubagentGuard"}
+{"id": 11, "split": "holdout", "label": true, "kind": "tool:edit", "payload": "edit packages/coding-agent/src/memory-backend/resolve.ts [ok] -> registered mimocode backend selector returning mimocodeBackend"}
+{"id": 12, "split": "holdout", "label": true, "kind": "tool:bash", "payload": "bash python3 omp_ct_pilot.py --out receipts/omp_bwrap_gauntlet_receipt.json [ok] -> verdict PASS 5/5 cards, zero_host_diff=true, p95=14.82ms"}
+{"id": 13, "split": "holdout", "label": true, "kind": "tool:edit", "payload": "edit ~/.omp/agent/bin/omp-upstream-sync.sh [ok] -> added automatic @oh-my-pi/pi-natives-linux-x64 version sync after rebase"}
+{"id": 14, "split": "holdout", "label": true, "kind": "tool:bash", "payload": "bash python3 hotseat_probe_runner.py --manifest hotseat_manifest.json [ok] -> HOTSEAT_RECEIPT_VERIFIED 6/6 probes passed, GIT_CLEAN, error_log_delta_bytes=0"}
+{"id": 15, "split": "holdout", "label": true, "kind": "tool:edit", "payload": "edit packages/coding-agent/src/mimocode/epochseal-kernel.ts [ok] -> switched /v1/chat/completions to POST /v1/systemone noul batching with loud SYSTEMONE_UNAVAILABLE"}
+{"id": 16, "split": "holdout", "label": true, "kind": "tool:bash", "payload": "bash python3 rule_hygiene_lint.py --files SYSTEM.md AGENTS.md RULES.md [ok] -> RULE_HYGIENE_PASS total_bytes=10714 <= 12500, allcaps_hits=0, skill_refs=8/8"}
+{"id": 17, "split": "holdout", "label": true, "kind": "tool:write", "payload": "write ~/.gemini/config/skills/hotseat-copilot/SKILL.md [ok] -> codified Laws L1-L9 dual-role builder/verifier hotseat co-pilot protocol"}
+{"id": 18, "split": "holdout", "label": true, "kind": "tool:bash", "payload": "bash bun run test/extension-session-modes.test.ts [error] -> FAIL expected tool 'edit' to be removed in codemode; root cause: mode listener unregistered"}
+{"id": 19, "split": "holdout", "label": true, "kind": "tool:edit", "payload": "edit packages/coding-agent/src/session/session-memory.ts [ok] -> wired releaseMimocodeSession() on session dispose and backend switch"}
+{"id": 20, "split": "holdout", "label": true, "kind": "tool:bash", "payload": "bash git push origin agi-main [ok] -> pushed 51a2ed0930 to leviathan-devops/oh-my-pi.git"}
+{"id": 21, "split": "train", "label": false, "kind": "tool:bash", "payload": "bash ls -la /tmp [ok] -> total 48, drwxrwxrwt 14 root root"}
+{"id": 22, "split": "train", "label": false, "kind": "tool:read", "payload": "read /home/leviathan/omp-src/package.json [ok] -> Showing lines 1-85 of 85"}
+{"id": 23, "split": "train", "label": false, "kind": "tool:bash", "payload": "bash pwd && date [ok] -> /home/leviathan/omp-src Sat Dec 12 13:05:00 +04 2026"}
+{"id": 24, "split": "train", "label": false, "kind": "tool:bash", "payload": "bash git status --short [ok] -> clean working tree"}
+{"id": 25, "split": "train", "label": false, "kind": "tool:grep", "payload": "grep 'fooBarBaz' src/ [ok] -> 0 matches found"}
+{"id": 26, "split": "train", "label": false, "kind": "tool:read", "payload": "read /home/leviathan/omp-src/packages/coding-agent/src/mimocode/tools.ts [ok] -> Showing lines 1-120 of 335"}
+{"id": 27, "split": "train", "label": false, "kind": "tool:bash", "payload": "bash tail -n 5 ~/.omp/logs/heartbeat.log [ok] -> routine heartbeat ping ok"}
+{"id": 28, "split": "train", "label": false, "kind": "tool:find", "payload": "find packages/coding-agent/src/mimocode -maxdepth 2 [ok] -> listed 11 files"}
+{"id": 29, "split": "train", "label": false, "kind": "tool:bash", "payload": "bash which bun && bun --version [ok] -> /home/leviathan/.bun/bin/bun 1.4.5"}
+{"id": 30, "split": "train", "label": false, "kind": "tool:read", "payload": "read /home/leviathan/.omp/agent/config.yml [ok] -> Showing lines 1-215 of 215"}
+{"id": 31, "split": "holdout", "label": false, "kind": "tool:bash", "payload": "bash ls -la /home/leviathan/JARVIS_WORKSPACE/Shared_Workspace [ok] -> listed 42 directories"}
+{"id": 32, "split": "holdout", "label": false, "kind": "tool:read", "payload": "read /home/leviathan/omp-src/README.md [ok] -> Showing lines 1-60 of 180"}
+{"id": 33, "split": "holdout", "label": false, "kind": "tool:bash", "payload": "bash git branch --show-current [ok] -> agi-main"}
+{"id": 34, "split": "holdout", "label": false, "kind": "tool:grep", "payload": "grep 'WAKEUP_MAX_BYTES' packages/coding-agent/src/mimocode/ [ok] -> 3 matches"}
+{"id": 35, "split": "holdout", "label": false, "kind": "tool:bash", "payload": "bash cat /tmp/scratch.txt [ok] -> hello world"}
+{"id": 36, "split": "holdout", "label": false, "kind": "tool:read", "payload": "read /home/leviathan/.omp/agent/SYSTEM.md [ok] -> Showing lines 1-72 of 72"}
+{"id": 37, "split": "holdout", "label": false, "kind": "tool:bash", "payload": "bash wc -l packages/coding-agent/src/mimocode/backend.ts [ok] -> 513 backend.ts"}
+{"id": 38, "split": "holdout", "label": false, "kind": "tool:find", "payload": "find ~/.omp/agent/skills -maxdepth 1 [ok] -> listed 110 skill folders"}
+{"id": 39, "split": "holdout", "label": false, "kind": "tool:bash", "payload": "bash echo 'ping' [ok] -> ping"}
+{"id": 40, "split": "holdout", "label": false, "kind": "tool:read", "payload": "read /home/leviathan/.omp/agent/RULES.md [ok] -> Showing lines 1-58 of 58"}
