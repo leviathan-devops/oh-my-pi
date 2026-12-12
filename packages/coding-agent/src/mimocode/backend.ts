@@ -57,11 +57,16 @@ interface MimocodeSessionResources {
 	sessionId: string;
 	pendingWakeupSessionId: string | null;
 	inFlightSeal: Promise<unknown> | null;
+	inFlightAgentEnd: Promise<void> | null;
+	syncTimer: ReturnType<typeof setTimeout> | null;
+	templatesEnsured: boolean;
+	disposed: boolean;
 	lastPrefilterCode: string;
 	lastTdaiStatus: string;
 }
 
 const kMimocodeSessionResources = Symbol.for("omp.mimocode.sessionResources");
+const TRANSCRIPT_SYNC_DEBOUNCE_MS = 750;
 
 interface MimocodeAgentSession extends AgentSession {
 	[kMimocodeSessionResources]?: MimocodeSessionResources;
@@ -75,11 +80,88 @@ export function resolveMimocodeStateRoot(): string {
 	return resolveEpochMarkdownRoot();
 }
 
+function ensureSessionReady(
+	resources: MimocodeSessionResources | undefined,
+	stateRoot: string,
+	sid: string,
+	projectSlug: string,
+): void {
+	if (resources?.templatesEnsured && resources.sessionId === sid) return;
+	ensureSessionTemplatesSync(stateRoot, sid, projectSlug);
+	if (resources) {
+		resources.sessionId = sid;
+		resources.templatesEnsured = true;
+	}
+}
+
+function clearPendingSyncTimer(resources: MimocodeSessionResources | undefined): void {
+	if (resources?.syncTimer) {
+		clearTimeout(resources.syncTimer);
+		resources.syncTimer = null;
+	}
+}
+
+function scheduleDebouncedTranscriptSync(
+	resources: MimocodeSessionResources,
+	sid: string,
+	sessionFile: string,
+	worktree: string,
+): void {
+	if (resources.disposed || !sessionFile) return;
+	clearPendingSyncTimer(resources);
+	const timer = setTimeout(() => {
+		resources.syncTimer = null;
+		if (resources.disposed) return;
+		try {
+			if (fs.existsSync(sessionFile)) {
+				syncTranscriptToTrajectoryDb({
+					sessionId: sid,
+					projectId: resources.projectSlug,
+					transcriptPath: sessionFile,
+					worktree,
+				});
+			}
+		} catch (err) {
+			logger.warn("MiMo-Code deferred transcript sync failed", { error: String(err) });
+		}
+	}, TRANSCRIPT_SYNC_DEBOUNCE_MS);
+	if (typeof (timer as { unref?: () => void }).unref === "function") {
+		(timer as { unref: () => void }).unref();
+	}
+	resources.syncTimer = timer;
+}
+
+async function runSerializedSeal<T>(
+	resources: MimocodeSessionResources | undefined,
+	runner: () => Promise<T>,
+): Promise<T> {
+	if (!resources) return await runner();
+	const prior = resources.inFlightSeal;
+	const nextPromise = (async () => {
+		if (prior) {
+			await prior.catch(err => {
+				logger.warn("MiMo-Code prior serialized seal failed", { error: String(err) });
+			});
+		}
+		return await runner();
+	})();
+	resources.inFlightSeal = nextPromise;
+	try {
+		return await nextPromise;
+	} finally {
+		if (resources.inFlightSeal === nextPromise) {
+			resources.inFlightSeal = null;
+		}
+	}
+}
+
 /** Release session-owned MiMo-Code subscriptions cleanly on dispose or backend switch. */
 export function releaseMimocodeSession(session: AgentSession): void {
 	const owned = session as MimocodeAgentSession;
 	const resources = owned[kMimocodeSessionResources];
 	if (!resources) return;
+	resources.disposed = true;
+	clearPendingSyncTimer(resources);
 	delete owned[kMimocodeSessionResources];
 	try {
 		resources.unsubscribe();
@@ -106,7 +188,8 @@ export const mimocodeBackend: MemoryBackend = {
 			setActiveSession(sessionId);
 			openMemoryDb();
 			openContinuityDb(stateRoot);
-			ensureSessionTemplatesSync(stateRoot, sessionId, projectSlug);
+			// Do NOT eagerly create blank session template dirs in start() — ephemeral probes
+			// (e.g. Orca acp-listing-sessions) have 0 turns and would leave orphaned blank dirs.
 
 			// Register OMP native in-process createAgentSession() runner for checkpoint-writer/dream/distill
 			registerOmpNativeSessionRunner({
@@ -124,6 +207,10 @@ export const mimocodeBackend: MemoryBackend = {
 				sessionId,
 				pendingWakeupSessionId: null,
 				inFlightSeal: null,
+				inFlightAgentEnd: null,
+				syncTimer: null,
+				templatesEnsured: false,
+				disposed: false,
 				lastPrefilterCode: "IDLE",
 				lastTdaiStatus: "PENDING",
 			};
@@ -132,8 +219,12 @@ export const mimocodeBackend: MemoryBackend = {
 			const MAX_IN_FLIGHT_TOOLS = 128;
 
 			const unsubscribe = session.subscribe(event => {
+				if (resources.disposed) return;
 				const sid = session.sessionId || session.sessionManager.getSessionId();
-				resources.sessionId = sid;
+				if (resources.sessionId !== sid) {
+					resources.sessionId = sid;
+					resources.templatesEnsured = false;
+				}
 
 				if (event.type === "tool_execution_start") {
 					const callId = String(event.toolCallId || "");
@@ -148,7 +239,7 @@ export const mimocodeBackend: MemoryBackend = {
 				}
 
 				if (event.type === "tool_execution_end") {
-					// Fast local WAL enriched delta append (<10ms, 0 HTTP) + incremental transcript sync (closes F-B4)
+					// Fast local WAL enriched delta append (<5ms, 0 HTTP, 0 blocking transcript sync)
 					const callId = String(event.toolCallId || "");
 					const started = callId ? inFlightToolArgs.get(callId) : undefined;
 					if (callId) inFlightToolArgs.delete(callId);
@@ -166,28 +257,39 @@ export const mimocodeBackend: MemoryBackend = {
 						payload: summary,
 					});
 					const sessionFile = session.sessionManager.getSessionFile();
-					if (sessionFile && fs.existsSync(sessionFile)) {
-						syncTranscriptToTrajectoryDb({
-							sessionId: sid,
-							projectId: resources.projectSlug,
-							transcriptPath: sessionFile,
-							worktree: session.sessionManager.getCwd(),
-						});
+					if (sessionFile) {
+						scheduleDebouncedTranscriptSync(resources, sid, sessionFile, session.sessionManager.getCwd());
 					}
 					return;
 				}
 
 				if (event.type === "agent_end") {
-					// Non-blocking calibrated 70/30 :8090 multi-batch prefilter; trigger background writer if kept >= 6
-					void (async () => {
+					if (resources.disposed || resources.inFlightSeal || resources.inFlightAgentEnd) return;
+					const agentEndTask = (async () => {
 						try {
+							clearPendingSyncTimer(resources);
+							const sessionFile = session.sessionManager.getSessionFile();
+							if (sessionFile && fs.existsSync(sessionFile)) {
+								syncTranscriptToTrajectoryDb({
+									sessionId: sid,
+									projectId: resources.projectSlug,
+									transcriptPath: sessionFile,
+									worktree: session.sessionManager.getCwd(),
+								});
+							}
+							if (resources.disposed || resources.inFlightSeal) return;
 							const pf = await drainPendingDeltasWithSystemOne({
 								stateRoot: resources.stateRoot,
 								sessionId: sid,
 							});
 							resources.lastPrefilterCode = pf.code;
-							if (!pf.ok) {
-								logger.warn("MiMo-Code System One prefilter unavailable", { code: pf.code, detail: pf.detail });
+							if (!pf.ok || resources.disposed) {
+								if (!pf.ok) {
+									logger.warn("MiMo-Code System One prefilter unavailable", {
+										code: pf.code,
+										detail: pf.detail,
+									});
+								}
 								return;
 							}
 							const contDb = openContinuityDb(resources.stateRoot);
@@ -196,28 +298,30 @@ export const mimocodeBackend: MemoryBackend = {
 									"SELECT COUNT(*) AS cnt FROM delta_staging_ring WHERE session_id = ? AND curated = 0 AND kept = 1",
 								)
 								.get(sid) as { cnt: number } | null;
-							if ((keptRow?.cnt ?? 0) >= 6 && !resources.inFlightSeal) {
-								const sealPromise = runAwaitedPreCompactionSeal({
-									stateRoot: resources.stateRoot,
-									sessionId: sid,
-									projectId: resources.projectSlug,
-									worktree: session.sessionManager.getCwd(),
-									transcriptPath: session.sessionManager.getSessionFile(),
-								}).then(res => {
+							if ((keptRow?.cnt ?? 0) >= 6 && !resources.inFlightSeal && !resources.disposed) {
+								ensureSessionReady(resources, resources.stateRoot, sid, resources.projectSlug);
+								await runSerializedSeal(resources, async () => {
+									const res = await runAwaitedPreCompactionSeal({
+										stateRoot: resources.stateRoot,
+										sessionId: sid,
+										projectId: resources.projectSlug,
+										worktree: session.sessionManager.getCwd(),
+										transcriptPath: session.sessionManager.getSessionFile(),
+									});
 									resources.lastTdaiStatus = res.tdaiStatus;
 									return res;
 								});
-								resources.inFlightSeal = sealPromise;
-								try {
-									await sealPromise;
-								} finally {
-									if (resources.inFlightSeal === sealPromise) resources.inFlightSeal = null;
-								}
 							}
 						} catch (err) {
 							logger.warn("MiMo-Code agent_end prefilter/seal background error", { error: String(err) });
 						}
 					})();
+					resources.inFlightAgentEnd = agentEndTask;
+					void agentEndTask.finally(() => {
+						if (resources.inFlightAgentEnd === agentEndTask) {
+							resources.inFlightAgentEnd = null;
+						}
+					});
 				}
 			});
 
@@ -266,6 +370,9 @@ export const mimocodeBackend: MemoryBackend = {
 		const sid = session.sessionId || session.sessionManager.getSessionId();
 		const cwd = session.sessionManager.getCwd();
 		const projectSlug = resources?.projectSlug || deriveMimocodeProjectSlug(cwd);
+		if (promptText.trim()) {
+			ensureSessionReady(resources, stateRoot, sid, projectSlug);
+		}
 
 		const pinRes = await extractAndStorePinsFromPrompt({ stateRoot, sessionId: sid, promptText });
 		if (!pinRes.ok) {
@@ -306,21 +413,19 @@ export const mimocodeBackend: MemoryBackend = {
 		const cwd = session.sessionManager.getCwd();
 		const sid = session.sessionId || session.sessionManager.getSessionId();
 		const projectSlug = resources?.projectSlug || deriveMimocodeProjectSlug(cwd);
+		clearPendingSyncTimer(resources);
+		ensureSessionReady(resources, stateRoot, sid, projectSlug);
 
-		if (resources?.inFlightSeal) {
-			await resources.inFlightSeal.catch(err => {
-				logger.warn("MiMo-Code prior in-flight seal failed before compaction", { error: String(err) });
+		const seal = await runSerializedSeal(resources, async () => {
+			return await runAwaitedPreCompactionSeal({
+				stateRoot,
+				sessionId: sid,
+				projectId: projectSlug,
+				worktree: cwd,
+				transcriptPath: session.sessionManager.getSessionFile(),
+				messages: messages as unknown as ReadonlyArray<Record<string, unknown>>,
+				bumpCompaction: true,
 			});
-		}
-
-		const seal = await runAwaitedPreCompactionSeal({
-			stateRoot,
-			sessionId: sid,
-			projectId: projectSlug,
-			worktree: cwd,
-			transcriptPath: session.sessionManager.getSessionFile(),
-			messages: messages as unknown as ReadonlyArray<Record<string, unknown>>,
-			bumpCompaction: true,
 		});
 
 		markPendingPostCompactionWakeup(stateRoot, sid);
@@ -334,7 +439,18 @@ export const mimocodeBackend: MemoryBackend = {
 	},
 
 	async clear(_agentDir, cwd, session): Promise<void> {
+		const resources = session ? (session as MimocodeAgentSession)[kMimocodeSessionResources] : undefined;
+		const pendingOps: Promise<unknown>[] = [];
+		if (resources) {
+			resources.disposed = true;
+			clearPendingSyncTimer(resources);
+			if (resources.inFlightAgentEnd) pendingOps.push(resources.inFlightAgentEnd);
+			if (resources.inFlightSeal) pendingOps.push(resources.inFlightSeal);
+		}
 		if (session) releaseMimocodeSession(session);
+		if (pendingOps.length > 0) {
+			await Promise.race([Promise.allSettled(pendingOps), new Promise(resolve => setTimeout(resolve, 15_000))]);
+		}
 		const stateRoot = resolveMimocodeStateRoot();
 		const sid = session?.sessionId || session?.sessionManager.getSessionId();
 		if (sid) {
@@ -359,13 +475,17 @@ export const mimocodeBackend: MemoryBackend = {
 		const stateRoot = resources?.stateRoot || resolveMimocodeStateRoot();
 		const sid = session.sessionId || session.sessionManager.getSessionId();
 		const projectSlug = resources?.projectSlug || deriveMimocodeProjectSlug(cwd);
-		const seal = await runAwaitedPreCompactionSeal({
-			stateRoot,
-			sessionId: sid,
-			projectId: projectSlug,
-			worktree: cwd,
-			transcriptPath: session.sessionManager.getSessionFile(),
-			messages: session.messages as unknown as ReadonlyArray<Record<string, unknown>>,
+		clearPendingSyncTimer(resources);
+		ensureSessionReady(resources, stateRoot, sid, projectSlug);
+		const seal = await runSerializedSeal(resources, async () => {
+			return await runAwaitedPreCompactionSeal({
+				stateRoot,
+				sessionId: sid,
+				projectId: projectSlug,
+				worktree: cwd,
+				transcriptPath: session.sessionManager.getSessionFile(),
+				messages: session.messages as unknown as ReadonlyArray<Record<string, unknown>>,
+			});
 		});
 		if (resources) {
 			resources.lastTdaiStatus = seal.tdaiStatus;

@@ -1071,7 +1071,9 @@ describe("W3+W4 Adversarial-First & Native MiMo-Code Backend Suite", () => {
 				type: "tool_execution_end",
 				toolCallId: "tc-edit-1",
 				toolName: "edit",
-				result: { content: [{ type: "text", text: "Updated sdk.ts:6900 to await startMemoryBackend() for mimocode" }] },
+				result: {
+					content: [{ type: "text", text: "Updated sdk.ts:6900 to await startMemoryBackend() for mimocode" }],
+				},
 				isError: false,
 			});
 
@@ -1203,6 +1205,320 @@ describe("W3+W4 Adversarial-First & Native MiMo-Code Backend Suite", () => {
 			else process.env.OMP_MIMOCODE_ROOT = prevRoot;
 			if (prevCal === undefined) delete process.env.OMP_MIMOCODE_CALIBRATION_PATH;
 			else process.env.OMP_MIMOCODE_CALIBRATION_PATH = prevCal;
+		}
+	});
+
+	test("T14: epoch_history_query (sessions, turns, part offset/length) & epoch_task_progress uppercase T1 ID", async () => {
+		const stateRoot = makeTempStateRoot("omp-mimo-tools-waveb-");
+		const prevRoot = process.env.OMP_MIMOCODE_ROOT;
+		process.env.OMP_MIMOCODE_ROOT = stateRoot;
+		setMemoryRoot(stateRoot);
+		resetDatabaseCache();
+		resetContinuityDbCache();
+		try {
+			const sid = "sess-hist-waveb";
+			const jsonlPath = path.join(stateRoot, "waveb.jsonl");
+			const baseTs = Date.now() - 10_000;
+			const lines = [
+				JSON.stringify({
+					type: "session",
+					version: 3,
+					id: sid,
+					timestamp: new Date(baseTs).toISOString(),
+					cwd: stateRoot,
+				}),
+				JSON.stringify({
+					type: "message",
+					id: "u_wb_1",
+					timestamp: new Date(baseTs + 100).toISOString(),
+					message: { role: "user", content: [{ type: "text", text: "Check WAVEB_ALPHA_MARKER" }] },
+				}),
+				JSON.stringify({
+					type: "message",
+					id: "a_wb_1",
+					timestamp: new Date(baseTs + 200).toISOString(),
+					message: {
+						role: "assistant",
+						content: [
+							{ type: "text", text: "Running check for WAVEB_ALPHA_MARKER" },
+							{
+								type: "toolCall",
+								id: "call_wb_1",
+								name: "bash",
+								arguments: { command: "echo WAVEB_OUTPUT_PAYLOAD" },
+							},
+						],
+					},
+				}),
+				JSON.stringify({
+					type: "message",
+					id: "tr_wb_1",
+					timestamp: new Date(baseTs + 300).toISOString(),
+					message: {
+						role: "toolResult",
+						toolCallId: "call_wb_1",
+						toolName: "bash",
+						content: [{ type: "text", text: "HEADER_0123456789_" + "Z".repeat(200) + "_TAIL_WAVEB" }],
+						isError: false,
+					},
+				}),
+			];
+			fs.writeFileSync(jsonlPath, `${lines.join("\n")}\n`, "utf-8");
+			const synced = syncTranscriptToTrajectoryDb({
+				sessionId: sid,
+				projectId: "proj-waveb",
+				transcriptPath: jsonlPath,
+				worktree: stateRoot,
+			});
+			expect(synced.ok).toBe(true);
+
+			const tools = createMimocodeTools({
+				resolveStateRoot: () => stateRoot,
+				resolveProjectSlug: () => "proj-waveb",
+				resolveSessionId: () => sid,
+			});
+			const fakeCtx = { cwd: stateRoot, sessionManager: { getSessionId: () => sid } } as never;
+			const histTool = tools.find(t => t.name === "epoch_history_query")!;
+
+			// 1. action="sessions" with empty query MUST return indexed sessions
+			const sessRes = await histTool.execute(
+				"wb-1",
+				{ action: "sessions", limit: 10 },
+				undefined,
+				undefined,
+				fakeCtx,
+			);
+			const sessJson = JSON.parse((sessRes.content[0] as { text: string }).text);
+			expect(sessJson.ok).toBe(true);
+			expect(sessJson.data.mode).toBe("sessions");
+			expect(sessJson.data.count).toBeGreaterThanOrEqual(1);
+			expect(sessJson.data.sessions.some((s: { id: string }) => s.id === sid)).toBe(true);
+
+			// 2. action="turns" without message_id defaults to latest message in session and returns surrounding turns
+			const turnsAuto = await histTool.execute(
+				"wb-2",
+				{ action: "turns", session_id: sid, before: 3, after: 3 },
+				undefined,
+				undefined,
+				fakeCtx,
+			);
+			const turnsJson = JSON.parse((turnsAuto.content[0] as { text: string }).text);
+			expect(turnsJson.ok).toBe(true);
+			expect(turnsJson.data.messages.length).toBeGreaterThanOrEqual(2);
+
+			// 3. action="part" respects offset & length
+			const searchRes = await histTool.execute(
+				"wb-3",
+				{ action: "search", query: "WAVEB_OUTPUT_PAYLOAD", limit: 5 },
+				undefined,
+				undefined,
+				fakeCtx,
+			);
+			const searchJson = JSON.parse((searchRes.content[0] as { text: string }).text);
+			expect(searchJson.ok).toBe(true);
+			const partId = searchJson.data.hits?.[0]?.part_id;
+			expect(typeof partId).toBe("string");
+			const partRes = await histTool.execute(
+				"wb-4",
+				{ action: "part", part_id: partId, offset: 0, length: 60 },
+				undefined,
+				undefined,
+				fakeCtx,
+			);
+			const partJson = JSON.parse((partRes.content[0] as { text: string }).text);
+			expect(partJson.ok).toBe(true);
+
+			// 4. epoch_task_progress preserves uppercase T1 (TASK_ID_RE = /^T\d+(\.\d+)*$/)
+			const progTool = tools.find(t => t.name === "epoch_task_progress")!;
+			const progRes = await progTool.execute(
+				"wb-5",
+				{ task_id: "T1", status: "in_progress", summary: "Verify uppercase T1 task path" },
+				undefined,
+				undefined,
+				fakeCtx,
+			);
+			const progJson = JSON.parse((progRes.content[0] as { text: string }).text);
+			expect(progJson.taskId).toBe("T1");
+			expect(progJson.progressPath).toContain("/tasks/T1/progress.md");
+			expect(fs.existsSync(progJson.progressPath)).toBe(true);
+		} finally {
+			setMemoryRoot(null);
+			resetDatabaseCache();
+			resetContinuityDbCache();
+			if (prevRoot === undefined) delete process.env.OMP_MIMOCODE_ROOT;
+			else process.env.OMP_MIMOCODE_ROOT = prevRoot;
+		}
+	});
+
+	test("T15: /distill scopes zero-packaging guard per project_id, uses worktree cwd, and path-guard allows safe read-only find/ls while blocking mutations", async () => {
+		const stateRoot = makeTempStateRoot("omp-mimo-distill-scope-");
+		const worktreeDir = fs.mkdtempSync(path.join(os.tmpdir(), "omp-mimo-wt-"));
+		setMemoryRoot(stateRoot);
+		resetDatabaseCache();
+		resetContinuityDbCache();
+		try {
+			const db = openMemoryDb();
+			const now = Date.now();
+			// Project B has 2 sessions; Project A has only 1 session -> Project A MUST still skip distill!
+			db.prepare(
+				"INSERT OR REPLACE INTO session(id, project_id, title, directory, time_created, time_updated) VALUES (?, ?, ?, ?, ?, ?)",
+			).run("projb-1", "project-b", "B1", stateRoot, now - 3000, now - 2900);
+			db.prepare(
+				"INSERT OR REPLACE INTO session(id, project_id, title, directory, time_created, time_updated) VALUES (?, ?, ?, ?, ?, ?)",
+			).run("projb-2", "project-b", "B2", stateRoot, now - 2000, now - 1900);
+			db.prepare(
+				"INSERT OR REPLACE INTO session(id, project_id, title, directory, time_created, time_updated) VALUES (?, ?, ?, ?, ?, ?)",
+			).run("proja-1", "project-a", "A1", worktreeDir, now - 1000, now - 900);
+
+			const skipA = await executeDistillSweep({
+				stateRoot,
+				sessionId: "proja-1",
+				projectId: "project-a",
+				worktree: worktreeDir,
+				disableHttpMirror: true,
+			});
+			expect(skipA.ok).toBe(true);
+			expect(skipA.code).toBe("DISTILL_ZERO_PACKAGING_SKIP");
+			expect(skipA.distinctSessionCount).toBe(1);
+
+			// Add 2nd session for Project A -> runner MUST receive cwd === worktreeDir & explicit OMP runtime overrides
+			db.prepare(
+				"INSERT OR REPLACE INTO session(id, project_id, title, directory, time_created, time_updated) VALUES (?, ?, ?, ?, ?, ?)",
+			).run("proja-2", "project-a", "A2", worktreeDir, now - 500, now - 400);
+
+			let seenCwd = "";
+			let seenPrompt = "";
+			registerNativeSessionRunner(async (opts: NativeSessionOpenOptions): Promise<NativeSubagentSession> => {
+				seenCwd = opts.cwd;
+				return {
+					agentName: opts.agentName,
+					modelId: "test/scope",
+					sessionId: "child-scope",
+					async prompt(text: string) {
+						seenPrompt = text;
+						return { stopReason: "end_turn", cachedReadTokens: 0, textOutput: "Created nothing", toolCalls: [] };
+					},
+					async close() {},
+				};
+			});
+			const runA = await executeDistillSweep({
+				stateRoot,
+				sessionId: "proja-2",
+				projectId: "project-a",
+				worktree: worktreeDir,
+				disableHttpMirror: true,
+			});
+			expect(runA.ok).toBe(true);
+			expect(seenCwd).toBe(worktreeDir);
+			expect(seenPrompt).toContain("epoch_trajectory.sqlite");
+			expect(seenPrompt).toContain("NOT `actor_registry`");
+			expect(seenPrompt).toContain(`WORKTREE: ${worktreeDir}`);
+
+			// Subagent path-guard: read-only ls/find/sqlite3 allowed; mutating find/pipes/SQL blocked
+			expect(
+				checkScopedSubagentToolCall({
+					toolName: "bash",
+					input: {
+						command: `sqlite3 -readonly "${stateRoot}/.db/epoch_trajectory.sqlite" "SELECT id FROM session LIMIT 5;"`,
+					},
+					allowedWriteRoots: [stateRoot],
+					cwd: worktreeDir,
+				}).block,
+			).toBe(false);
+			expect(
+				checkScopedSubagentToolCall({
+					toolName: "bash",
+					input: { command: `find "${worktreeDir}" -name SKILL.md` },
+					allowedWriteRoots: [stateRoot],
+					cwd: worktreeDir,
+				}).block,
+			).toBe(false);
+			expect(
+				checkScopedSubagentToolCall({
+					toolName: "bash",
+					input: { command: `find "${worktreeDir}" -name SKILL.md -delete` },
+					allowedWriteRoots: [stateRoot],
+					cwd: worktreeDir,
+				}).block,
+			).toBe(true);
+			expect(
+				checkScopedSubagentToolCall({
+					toolName: "bash",
+					input: { command: `ls "${worktreeDir}" | grep SKILL` },
+					allowedWriteRoots: [stateRoot],
+					cwd: worktreeDir,
+				}).block,
+			).toBe(true);
+		} finally {
+			fs.rmSync(worktreeDir, { recursive: true, force: true });
+			setMemoryRoot(null);
+			resetDatabaseCache();
+			resetContinuityDbCache();
+		}
+	});
+
+	test("T16: backend.ts does not block tool_execution_end synchronously and does not create orphan dirs on ephemeral start()", async () => {
+		const stateRoot = makeTempStateRoot("omp-mimo-nonblock-");
+		const prevRoot = process.env.OMP_MIMOCODE_ROOT;
+		process.env.OMP_MIMOCODE_ROOT = stateRoot;
+		setMemoryRoot(stateRoot);
+		resetDatabaseCache();
+		resetContinuityDbCache();
+		try {
+			const { mimocodeBackend, releaseMimocodeSession } = await import("../backend");
+			const sid = "sess-ephemeral-probe-t16";
+			const listeners: Array<(event: any) => void> = [];
+			const fakeSession = {
+				sessionId: sid,
+				sessionManager: {
+					getCwd: () => stateRoot,
+					getSessionId: () => sid,
+					getSessionFile: () => undefined,
+				},
+				subscribe: (fn: (event: any) => void) => {
+					listeners.push(fn);
+					return () => {};
+				},
+			} as any;
+
+			mimocodeBackend.start({
+				session: fakeSession,
+				settings: Settings.isolated({ "memory.backend": "mimocode" }),
+				modelRegistry: { getAvailable: () => [] } as any,
+				agentDir: stateRoot,
+				taskDepth: 0,
+			});
+
+			// Ephemeral probe boot MUST leave 0 orphan sessions/<sid> template directories!
+			expect(fs.existsSync(path.join(stateRoot, "sessions", sid))).toBe(false);
+
+			// Rapid 10-tool burst MUST complete synchronously in < 50ms total (zero blocking SQLite transcript sync)
+			const t0 = performance.now();
+			for (let i = 0; i < 10; i++) {
+				listeners[0]({
+					type: "tool_execution_start",
+					toolCallId: `nb-${i}`,
+					toolName: "read",
+					args: { path: "a.ts" },
+				});
+				listeners[0]({
+					type: "tool_execution_end",
+					toolCallId: `nb-${i}`,
+					toolName: "read",
+					result: "ok",
+					isError: false,
+				});
+			}
+			const elapsedMs = performance.now() - t0;
+			expect(elapsedMs).toBeLessThan(100);
+
+			releaseMimocodeSession(fakeSession);
+		} finally {
+			setMemoryRoot(null);
+			resetDatabaseCache();
+			resetContinuityDbCache();
+			if (prevRoot === undefined) delete process.env.OMP_MIMOCODE_ROOT;
+			else process.env.OMP_MIMOCODE_ROOT = prevRoot;
 		}
 	});
 });

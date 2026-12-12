@@ -51,9 +51,16 @@ const searchSchema = type({
 
 const historySchema = type({
 	action: type("'search' | 'sessions' | 'turns' | 'part'").describe("History query mode"),
-	"query?": type("string").describe("Search terms when action='search'"),
+	"query?": type("string").describe("Search terms when action='search' (or optional filter when action='sessions')"),
 	"session_id?": type("string").describe("Optional session ID filter"),
+	"message_id?": type("string").describe(
+		"Target message ID when action='turns' (defaults to latest message in session_id)",
+	),
+	"before?": type("number").describe("Turns before message_id when action='turns' (default: 5)"),
+	"after?": type("number").describe("Turns after message_id when action='turns' (default: 5)"),
 	"part_id?": type("string").describe("Exact part ID when action='part'"),
+	"offset?": type("number").describe("Character offset when action='part' (default: 0)"),
+	"length?": type("number").describe("Character length when action='part' (default: 4000)"),
 	"tool_name?": type("string").describe("Optional tool name filter (e.g. bash, edit, read)"),
 	"limit?": type("number").describe("Maximum rows to return (default: 10)"),
 });
@@ -121,9 +128,81 @@ export function createMimocodeTools(toolCtx: MimocodeToolContext): ToolDefinitio
 			const stateRoot = toolCtx.resolveStateRoot();
 			const projectId = toolCtx.resolveProjectSlug(ctx.cwd);
 			const sessionId = params.session_id || toolCtx.resolveSessionId(ctx.sessionManager.getSessionId());
+			const lim = Math.max(1, Math.min(params.limit ?? 10, 50));
+
+			if (params.action === "sessions") {
+				setMemoryRoot(stateRoot);
+				setActiveProject(projectId, ctx.cwd);
+				const trajDb = openMemoryDb();
+				const qFilter = (params.query ?? "").trim();
+				const likePat = qFilter ? `%${qFilter.toLowerCase()}%` : "";
+				const rows = trajDb
+					.prepare(
+						`SELECT s.id, s.project_id, s.directory, s.title, s.parent_id, s.time_created, s.time_updated,
+						        (SELECT COUNT(*) FROM message m WHERE m.session_id = s.id) AS message_count
+						 FROM session s
+						 WHERE (? = '' OR s.project_id = ?)
+						   AND (? = '' OR s.id = ?)
+						   AND (? = '' OR lower(COALESCE(s.title, '')) LIKE ? OR lower(COALESCE(s.directory, '')) LIKE ? OR lower(s.id) LIKE ?)
+						 ORDER BY s.time_updated DESC, s.time_created DESC
+						 LIMIT ?`,
+					)
+					.all(
+						params.session_id ? "" : projectId,
+						params.session_id ? "" : projectId,
+						params.session_id ?? "",
+						params.session_id ?? "",
+						likePat,
+						likePat,
+						likePat,
+						likePat,
+						lim,
+					) as Array<Record<string, unknown>>;
+				const res = {
+					ok: true,
+					data: {
+						mode: "sessions",
+						project_id: projectId,
+						query: qFilter || undefined,
+						count: rows.length,
+						sessions: rows,
+					},
+				};
+				return {
+					content: [{ type: "text", text: JSON.stringify(res, null, 2) }],
+					details: res,
+				};
+			}
+
+			let targetMessageId = params.message_id?.trim() || undefined;
+			if (params.action === "turns" && !targetMessageId) {
+				setMemoryRoot(stateRoot);
+				setActiveProject(projectId, ctx.cwd);
+				const trajDb = openMemoryDb();
+				const latest = trajDb
+					.prepare("SELECT id FROM message WHERE session_id = ? ORDER BY time_created DESC LIMIT 1")
+					.get(sessionId) as { id: string } | null;
+				if (!latest?.id) {
+					const emptyRes = {
+						ok: false,
+						code: "MISSING_MESSAGE_ID",
+						data: {
+							mode: "around",
+							session_id: sessionId,
+							messages: [],
+							error: "No message_id provided and no indexed messages found for session_id.",
+						},
+					};
+					return {
+						content: [{ type: "text", text: JSON.stringify(emptyRes, null, 2) }],
+						details: emptyRes,
+					};
+				}
+				targetMessageId = latest.id;
+			}
+
 			const modeMap: Record<string, "search" | "around" | "get"> = {
 				search: "search",
-				sessions: "search",
 				turns: "around",
 				part: "get",
 			};
@@ -133,9 +212,14 @@ export function createMimocodeTools(toolCtx: MimocodeToolContext): ToolDefinitio
 				query: params.query,
 				session_id: sessionId,
 				project_id: projectId,
+				message_id: targetMessageId,
+				before: params.before,
+				after: params.after,
 				part_id: params.part_id,
+				offset: params.offset,
+				length: params.length,
 				tool_name: params.tool_name,
-				limit: params.limit ?? 10,
+				limit: lim,
 			});
 			return {
 				content: [{ type: "text", text: JSON.stringify(res, null, 2) }],
@@ -271,7 +355,12 @@ export function createMimocodeTools(toolCtx: MimocodeToolContext): ToolDefinitio
 			const trajDb = openMemoryDb();
 			ensureSessionTemplatesSync(stateRoot, sessionId, projectId);
 
-			const cleanTaskId = canonicalProjectSlug(params.task_id);
+			const rawTaskId = params.task_id.trim();
+			// Preserve MiMo-Code TASK_ID_RE (`^T\d+(\.\d+)*$`) casing (e.g. T1, T2.1); sanitize custom slugs safely
+			const cleanTaskId = /^[tT]\d+(?:\.\d+)*$/.test(rawTaskId)
+				? `T${rawTaskId.slice(1)}`
+				: rawTaskId.replace(/[^A-Za-z0-9._-]+/g, "-").replace(/^[.-]+|[.-]+$/g, "") ||
+					canonicalProjectSlug(rawTaskId);
 			const file = progressPath(sessionId, cleanTaskId);
 			fs.mkdirSync(path.dirname(file), { recursive: true });
 			const body = [

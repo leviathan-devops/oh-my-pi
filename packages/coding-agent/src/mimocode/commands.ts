@@ -135,13 +135,17 @@ export async function executeDreamSweep(input: {
 		});
 
 		const userPrompt = [
-			DREAM_TASK,
-			"",
-			"## Concrete Paths & SQLite Schema (OMP Native)",
+			"## OMP Native Runtime Overrides (Authoritative — Read First)",
+			`- TRAJECTORY_SQLITE: \`${dbPath}\` (use this exact SQLite file, NOT \`<DATA>/mimocode.db\`; query read-only via \`sqlite3 -readonly "${dbPath}" "..."\`).`,
+			"- SQLITE_TABLES: `session`, `message`, `part`, `actor` (NOT `actor_registry`), `task`, `task_event`, `history_fts`, `memory_fts`.",
+			"- AVAILABLE_TOOLS: `read`, `edit`, `write`, `bash`, `grep`, `find` (use `find` instead of `glob`; use `grep`/`read`/`sqlite3 -readonly` instead of `memory`).",
+			"- BASH_SANDBOX: single read-only commands (`sqlite3 -readonly`, `ls`, `find`, `stat`, `wc`, `head`, `tail`) with zero pipes, semicolons, redirections, or SQL mutations.",
 			`- MEMORY_PATH: ${memFile}`,
 			`- STATE_ROOT: ${stateRoot}`,
-			`- TRAJECTORY_SQLITE: ${dbPath} (read-only query via \`sqlite3 -readonly "${dbPath}" ...\`; tables: session, message, part, history_fts, memory_fts)`,
+			`- WORKTREE: ${input.worktree}`,
 			`- PROJECT_SLUG: ${projectSlug}`,
+			"",
+			DREAM_TASK,
 			...(input.extraInstructions?.trim() ? ["", "## Operator Focus", input.extraInstructions.trim()] : []),
 		].join("\n");
 
@@ -257,16 +261,17 @@ export async function executeDistillSweep(input: {
 	const timeoutSec = Math.max(240, Config.resolveAcpMaintenanceTimeoutSec(cfg));
 	const timeoutMs = timeoutSec * 1000;
 
-	// Zero-packaging rule: single-session trajectories MUST produce 0 fake skills
+	// Zero-packaging rule: single-session trajectories for THIS project MUST produce 0 fake skills
 	// Exclude child actor rows (parent_id IS NOT NULL) and maintenance sessions
 	const sessCountRow = trajDb
 		.prepare(
 			`SELECT COUNT(DISTINCT id) AS cnt
 			 FROM session
-			 WHERE parent_id IS NULL
+			 WHERE project_id = ?
+			   AND parent_id IS NULL
 			   AND COALESCE(title, '') NOT IN ('Auto Dream', 'Auto Distill', 'Checkpoint', 'Checkpoint Update')`,
 		)
-		.get() as { cnt: number } | null;
+		.get(projectSlug) as { cnt: number } | null;
 	const distinctSessionCount = sessCountRow?.cnt ?? 0;
 
 	if (distinctSessionCount < 2) {
@@ -302,9 +307,10 @@ export async function executeDistillSweep(input: {
 	let child = null;
 	try {
 		const dataDir = resolveMimoDataDir();
+		const distillCwd = input.worktree && fs.existsSync(input.worktree) ? input.worktree : sessionDir;
 		child = await openNativeSubagentSession({
 			agentName: "epochseal-distill",
-			cwd: sessionDir,
+			cwd: distillCwd,
 			allowedWriteRoots: [stateRoot, dataDir, managedSkillsDir],
 			systemPromptText: getVerbatimSystemPrompt("epochseal-distill"),
 			modelRole: "task",
@@ -312,13 +318,19 @@ export async function executeDistillSweep(input: {
 		});
 
 		const userPrompt = [
-			DISTILL_TASK,
-			"",
-			"## Concrete Paths & SQLite Schema (OMP Native)",
+			"## OMP Native Runtime Overrides (Authoritative — Read First)",
+			`- TRAJECTORY_SQLITE: \`${dbPath}\` (use this exact SQLite file, NOT \`<DATA>/mimocode.db\`; query read-only via \`sqlite3 -readonly "${dbPath}" "..."\`).`,
+			"- SQLITE_TABLES: `session`, `message`, `part`, `actor` (NOT `actor_registry`), `task`, `task_event`, `history_fts`, `memory_fts`.",
+			"- AVAILABLE_TOOLS: `read`, `edit`, `write`, `bash`, `grep`, `find` (use `find` instead of `glob`; use `grep`/`read`/`sqlite3 -readonly` instead of `memory`).",
+			"- BASH_SANDBOX: single read-only commands (`sqlite3 -readonly`, `ls`, `find`, `stat`, `wc`, `head`, `tail`) with zero pipes, semicolons, redirections, or SQL mutations.",
+			`- WORKTREE: ${input.worktree}`,
+			`- PROJECT_SLUG: ${projectSlug}`,
+			`- STATE_ROOT: ${stateRoot}`,
 			`- DISTILLED_SKILLS_DIR: ${projectSkillsDir} (write each genuinely recurring multi-session skill to \`${projectSkillsDir}/<slug>/SKILL.md\` with YAML frontmatter \`name:\` and \`description:\`)`,
-			`- TRAJECTORY_SQLITE: ${dbPath} (read-only query via \`sqlite3 -readonly "${dbPath}" ...\`)`,
-			`- DISTINCT_SESSIONS: ${distinctSessionCount}`,
+			`- DISTINCT_SESSIONS_IN_PROJECT: ${distinctSessionCount}`,
 			"- ZERO-PACKAGING RULE: Only emit a skill when genuine repeated cross-session workflow evidence exists. If none meets the bar, emit zero files and explain why.",
+			"",
+			DISTILL_TASK,
 			...(input.extraInstructions?.trim() ? ["", "## Operator Focus", input.extraInstructions.trim()] : []),
 		].join("\n");
 

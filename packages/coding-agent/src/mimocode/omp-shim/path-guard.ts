@@ -307,9 +307,13 @@ export function checkScopedSubagentToolCall(opts: {
 		const cmdText = String(opts.input.command ?? opts.input.code ?? opts.input.script ?? "").trim();
 		const unquoted = stripBalancedQuotes(cmdText);
 		const hasMultiSqlStmt = /;\s*[^"'\s]/.test(cmdText);
+		const isReadonlySqlite = /^sqlite3\s+-readonly\s+/i.test(cmdText);
+		const isReadonlyInspect =
+			/^(?:ls|stat|wc|head|tail)\b/.test(cmdText) ||
+			(/^find\b/.test(cmdText) && !/(?:^|\s)(?:-delete|-exec|-execdir|-ok|-okdir|-fprint|-fls)\b/.test(cmdText));
 		if (
 			tool !== "bash" ||
-			!/^sqlite3\s+-readonly\s+/i.test(cmdText) ||
+			(!isReadonlySqlite && !isReadonlyInspect) ||
 			SUBAGENT_UNQUOTED_SHELL_META_RE.test(unquoted) ||
 			SUBAGENT_EXPANSION_RE.test(cmdText) ||
 			hasMultiSqlStmt ||
@@ -319,7 +323,7 @@ export function checkScopedSubagentToolCall(opts: {
 				block: true,
 				code: "SUBAGENT_BASH_SCOPE_VIOLATION",
 				reason:
-					"SUBAGENT_BASH_SCOPE_VIOLATION: MiMo-Code child subagents may ONLY execute single-command `sqlite3 -readonly ...` read-only queries with zero shell chaining or SQL mutations.",
+					"SUBAGENT_BASH_SCOPE_VIOLATION: MiMo-Code child subagents may ONLY execute single read-only commands (`sqlite3 -readonly ...`, `ls`, `find`, `stat`, `wc`, `head`, `tail`) with zero shell chaining, redirections, or mutations.",
 			};
 		}
 		return { block: false };
