@@ -195,10 +195,18 @@ export function registerOmpNativeSessionRunner(hostCtx: OmpNativeHostContext): v
 				let timer: ReturnType<typeof setTimeout> | undefined;
 				const timeoutPromise = new Promise<never>((_, reject) => {
 					timer = setTimeout(() => {
+						const partial = extractTextAndUsageFromNewMessages(
+							childSession.messages as unknown as ReadonlyArray<Record<string, unknown>>,
+							beforeCount,
+						);
 						void childSession.abort().catch(err => {
 							logger.warn("MiMo-Code subagent abort after timeout failed", { error: String(err) });
 						});
-						reject(new Error(`SUBAGENT_TIMEOUT_2888: ${opts.agentName} exceeded ${timeoutMs}ms`));
+						reject(
+							new Error(
+								`SUBAGENT_TIMEOUT_2888: ${opts.agentName} exceeded ${timeoutMs}ms (toolCalls=${partial.toolCalls.length}, lastTool=${partial.toolCalls[partial.toolCalls.length - 1] || "none"})`,
+							),
+						);
 					}, timeoutMs);
 				});
 				try {

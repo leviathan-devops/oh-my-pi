@@ -87,6 +87,35 @@ function listSkillMarkdownFiles(dirPath: string): Array<{ slug: string; filePath
 	return results;
 }
 
+const inFlightMaintenance = new Map<string, { kind: "dream" | "distill"; startedAt: number }>();
+
+function summarizeExistingSkills(dirs: string[], maxEntries = 100): string[] {
+	const seen = new Set<string>();
+	const out: string[] = [];
+	for (const dir of dirs) {
+		for (const item of listSkillMarkdownFiles(dir)) {
+			if (seen.has(item.slug)) continue;
+			seen.add(item.slug);
+			let desc = "";
+			try {
+				const fd = fs.openSync(item.filePath, "r");
+				const buf = Buffer.alloc(640);
+				const n = fs.readSync(fd, buf, 0, buf.length, 0);
+				fs.closeSync(fd);
+				const head = buf.toString("utf-8", 0, n);
+				const m = head.match(/^description:\s*["']?([^\n"']{1,120})/m);
+				if (m?.[1]) desc = m[1].trim();
+			} catch (err) {
+				// Non-fatal: still list the slug so distill knows it exists
+				desc = `(frontmatter unreadable: ${err instanceof Error ? err.message : String(err)})`;
+			}
+			out.push(desc ? `${item.slug}: ${desc}` : item.slug);
+			if (out.length >= maxEntries) return out;
+		}
+	}
+	return out;
+}
+
 /**
  * Executes a native 7-day `/dream` project memory consolidation sweep using the verbatim
  * upstream `agent/prompt/dream.txt` prompt and `>= 240s` timeout floor.
@@ -111,9 +140,25 @@ export async function executeDreamSweep(input: {
 	const memFile = memoryPath(projectSlug);
 	const dbPath = resolveTrajectoryDbPath();
 	const cfg = Config.loadSync();
-	const timeoutSec = Math.max(240, Config.resolveAcpMaintenanceTimeoutSec(cfg));
+	const timeoutSec = Math.max(480, Config.resolveAcpMaintenanceTimeoutSec(cfg));
 	const timeoutMs = timeoutSec * 1000;
 	const sessionDir = path.join(stateRoot, "sessions", input.sessionId);
+
+	const lockKey = `${stateRoot}::${projectSlug}`;
+	const active = inFlightMaintenance.get(lockKey);
+	if (active) {
+		return {
+			ok: false,
+			code: "MAINTENANCE_ALREADY_IN_FLIGHT",
+			timeoutSec,
+			memoryPath: memFile,
+			toolCalls: [],
+			textOutput: "",
+			busResults: [],
+			error: `MAINTENANCE_ALREADY_IN_FLIGHT: /${active.kind} already running for ${projectSlug} (${Math.round((Date.now() - active.startedAt) / 1000)}s elapsed)`,
+		};
+	}
+	inFlightMaintenance.set(lockKey, { kind: "dream", startedAt: Date.now() });
 
 	const actorID = recordExternalAcpActorStart({
 		sessionID: input.sessionId,
@@ -228,6 +273,8 @@ export async function executeDreamSweep(input: {
 			busResults: [],
 			error: msg,
 		};
+	} finally {
+		inFlightMaintenance.delete(lockKey);
 	}
 }
 
@@ -258,8 +305,25 @@ export async function executeDistillSweep(input: {
 	const trajDb = openMemoryDb();
 	ensureSessionTemplatesSync(stateRoot, input.sessionId, projectSlug);
 	const cfg = Config.loadSync();
-	const timeoutSec = Math.max(240, Config.resolveAcpMaintenanceTimeoutSec(cfg));
+	const timeoutSec = Math.max(480, Config.resolveAcpMaintenanceTimeoutSec(cfg));
 	const timeoutMs = timeoutSec * 1000;
+
+	const lockKey = `${stateRoot}::${projectSlug}`;
+	const active = inFlightMaintenance.get(lockKey);
+	if (active) {
+		return {
+			ok: false,
+			code: "MAINTENANCE_ALREADY_IN_FLIGHT",
+			timeoutSec,
+			distinctSessionCount: 0,
+			publishedSkills: [],
+			toolCalls: [],
+			textOutput: "",
+			busResults: [],
+			error: `MAINTENANCE_ALREADY_IN_FLIGHT: /${active.kind} already running for ${projectSlug} (${Math.round((Date.now() - active.startedAt) / 1000)}s elapsed)`,
+		};
+	}
+	inFlightMaintenance.set(lockKey, { kind: "distill", startedAt: Date.now() });
 
 	// Zero-packaging rule: single-session trajectories for THIS project MUST produce 0 fake skills
 	// Exclude child actor rows (parent_id IS NOT NULL) and maintenance sessions
@@ -275,6 +339,7 @@ export async function executeDistillSweep(input: {
 	const distinctSessionCount = sessCountRow?.cnt ?? 0;
 
 	if (distinctSessionCount < 2) {
+		inFlightMaintenance.delete(lockKey);
 		return {
 			ok: true,
 			code: "DISTILL_ZERO_PACKAGING_SKIP",
@@ -308,6 +373,11 @@ export async function executeDistillSweep(input: {
 	try {
 		const dataDir = resolveMimoDataDir();
 		const distillCwd = input.worktree && fs.existsSync(input.worktree) ? input.worktree : sessionDir;
+		const agentDir = (process.env.OMP_AGENT_DIR || path.join(os.homedir(), ".omp", "agent")).trim();
+		const existingSkillsIndex = summarizeExistingSkills(
+			[projectSkillsDir, managedSkillsDir, path.join(agentDir, "skills")],
+			100,
+		);
 		child = await openNativeSubagentSession({
 			agentName: "epochseal-distill",
 			cwd: distillCwd,
@@ -328,6 +398,9 @@ export async function executeDistillSweep(input: {
 			`- STATE_ROOT: ${stateRoot}`,
 			`- DISTILLED_SKILLS_DIR: ${projectSkillsDir} (write each genuinely recurring multi-session skill to \`${projectSkillsDir}/<slug>/SKILL.md\` with YAML frontmatter \`name:\` and \`description:\`)`,
 			`- DISTINCT_SESSIONS_IN_PROJECT: ${distinctSessionCount}`,
+			`- EXISTING_SKILLS_INDEX (${existingSkillsIndex.length} skills pre-indexed for Phase 1 — DO NOT waste tool calls globbing/reading every SKILL.md on disk; only read a specific skill if extending it):`,
+			...(existingSkillsIndex.length > 0 ? existingSkillsIndex.map(s => `  * ${s}`) : ["  * (none)"]),
+			"- BUDGET_DISCIPLINE: Keep Phase 1–3 concise (<= 15 tool calls total); query aggregated SQLite summaries instead of dumping full 500-message raw logs.",
 			"- ZERO-PACKAGING RULE: Only emit a skill when genuine repeated cross-session workflow evidence exists. If none meets the bar, emit zero files and explain why.",
 			"",
 			DISTILL_TASK,
@@ -440,5 +513,7 @@ export async function executeDistillSweep(input: {
 			busResults: [],
 			error: msg,
 		};
+	} finally {
+		inFlightMaintenance.delete(lockKey);
 	}
 }
